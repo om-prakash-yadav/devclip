@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions for the DevClip palette, bar and rewrite overlay windows",
+  "windows": [
+    "main",
+    "bar",
+    "rewrite"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

@@ -1,0 +1,73 @@
+[package]
+name = "devclip"
+version = "0.1.0"
+description = "DevClip — local-first AI engineering clipboard"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+# `_lib` suffix avoids a Windows name clash between the lib and the bin target.
+name = "devclip_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri-plugin-log = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+arboard = "3"
+enigo = "0.2"
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+thiserror = "2"
+log = "0.4"
+# Local embeddings. `image-models` (on by default) is not needed.
+fastembed = { version = "6.1", default-features = false, features = ["ort-download-binaries-native-tls", "hf-hub-native-tls"] }
+# OS-native secret storage. Platform features are required: without them v3
+# silently falls back to an in-memory mock store.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+reqwest = { version = "0.13", features = ["json", "stream"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["sync", "macros", "time"] }
+raw-window-handle = "0.6"
+png = "0.18"
+base64 = "0.22"
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+# AppBar docking, clipboard sequence numbers / exclusion formats, fullscreen
+# detection, File Explorer selection (Shell COM) and media controls (WinRT).
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "net", "io-util", "macros"] }
