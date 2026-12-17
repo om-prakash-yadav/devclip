@@ -39,8 +39,20 @@ pub struct Session {
 #[derive(Deserialize)]
 struct Tokens {
     access_token: String,
+    expires_in: Option<i64>,
     refresh_token: Option<String>,
     scope: Option<String>,
+}
+
+impl Tokens {
+    fn into_access(self, now: i64) -> Access {
+        // Refresh early, even when the PC has been asleep between syncs.
+        let lifetime = self.expires_in.unwrap_or(3600).clamp(0, 3600);
+        Access {
+            token: self.access_token,
+            expires: now + (lifetime - 60).max(0),
+        }
+    }
 }
 
 pub struct Access {
@@ -186,7 +198,7 @@ async fn tokens(
     if !response.status().is_success() {
         return Err(if response.status().is_client_error() && response.status().as_u16() != 429 {
             if grant.contains(&("grant_type", "refresh_token")) { EXPIRED } else {
-                "Google rejected sign-in. Verify the Desktop OAuth client and test user, then retry."
+                "Google rejected sign-in. Check your account’s app permissions and retry."
             }
         } else {
             "Google sign-in unavailable. Try again shortly."
@@ -208,7 +220,7 @@ async fn tokens(
     Ok(tokens)
 }
 
-pub async fn connect(http: &reqwest::Client) -> Result<Session, String> {
+pub async fn connect(http: &reqwest::Client) -> Result<Access, String> {
     let client = get_client().await?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -238,7 +250,7 @@ pub async fn connect(http: &reqwest::Client) -> Result<Session, String> {
     let code = timeout(Duration::from_secs(240), wait_for_code(listener, &state))
         .await
         .map_err(|_| "Sign-in timed out. Try again.")??;
-    let t = tokens(
+    let mut t = tokens(
         http,
         &client,
         &[
@@ -251,12 +263,12 @@ pub async fn connect(http: &reqwest::Client) -> Result<Session, String> {
     .await?;
     let session = Session {
         client,
-        refresh_token: t.refresh_token.ok_or("No offline access. Retry sign-in.")?,
+        refresh_token: t.refresh_token.take().ok_or("No offline access. Retry sign-in.")?,
     };
     vault()?
         .set_password(&serde_json::to_string(&session).map_err(|_| VAULT)?)
         .map_err(|_| VAULT)?;
-    Ok(session)
+    Ok(t.into_access(chrono::Utc::now().timestamp()))
 }
 
 pub async fn refresh(http: &reqwest::Client, session: &Session) -> Result<Access, String> {
@@ -269,10 +281,7 @@ pub async fn refresh(http: &reqwest::Client, session: &Session) -> Result<Access
         ],
     )
     .await?;
-    Ok(Access {
-        token: t.access_token,
-        expires: chrono::Utc::now().timestamp() + 3000,
-    })
+    Ok(t.into_access(chrono::Utc::now().timestamp()))
 }
 
 pub async fn revoke(http: &reqwest::Client, session: Session) -> bool {
@@ -286,6 +295,24 @@ pub async fn revoke(http: &reqwest::Client, session: Session) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn honours_expiry_with_a_refresh_margin() {
+        for (seconds, expected) in [(120, 60), (10, 0), (3600, 3540)] {
+            let t: Tokens = serde_json::from_value(serde_json::json!({
+                "access_token": "sample", "expires_in": seconds
+            })).unwrap();
+            assert_eq!(t.into_access(100).expires, 100 + expected);
+        }
+    }
+
+    #[test]
+    fn bundled_desktop_client_needs_no_file_picker() {
+        if option_env!("DEVCLIP_GOOGLE_CLIENT_ID").is_some() {
+            let client = configured().expect("missing bundled client");
+            assert!(client.client_id.ends_with(".apps.googleusercontent.com"));
+            assert!(!client.client_secret.is_empty());
+        }
+    }
     #[test]
     fn verifies_redirect_state_and_path() {
         assert!(callback("GET /?state=bad&code=abc HTTP/1.1", "good").is_none());

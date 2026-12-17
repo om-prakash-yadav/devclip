@@ -81,7 +81,7 @@ export function CalendarPage() {
     <div className="flex flex-col gap-4 text-[13px]">
       <SettingGroup>
         <SettingCard
-          title="Google Calendar"
+          title="Google Calendar · Beta"
           icon={<CalendarIcon />}
           description={connected ? status.syncing ? "Syncing…" : status.syncedAt
             ? "Last synced " + new Date(status.syncedAt * 1000).toLocaleTimeString()
@@ -98,6 +98,12 @@ export function CalendarPage() {
             </FluentButton>
           )}
         </SettingCard>
+        {!connected && configured && (
+          <p className="px-2 py-1 text-xs leading-5 text-zinc-300">
+            Google verification is pending. Sign-in may show a warning or be unavailable.
+            You can preview a reminder without connecting.
+          </p>
+        )}
         {confirm && (
           <div className="flex items-center gap-2 px-2 py-1">
             <span className="flex-1">Remove Google access and stop reminders?</span>

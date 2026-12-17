@@ -31,7 +31,7 @@ The clipboard, image tools and focus timer work without an account. If another a
 | Work with several clips | Mark clips and press **Tab** to summarize, draft replies, extract tasks, translate, create a table, compare versions or ask a question. Developer actions include error explanations, SQL formatting and JSON to TypeScript or Zod. |
 | Prepare screenshots | Select files in Explorer and choose **Image tools**. Resize with the slider, export to 14 formats including PNG, WebP and AVIF, or make a PDF. New files are saved alongside the originals. |
 | Protect time for focused work | Open **Focus Grove** from the sprout icon. Start a 5, 15, 25 or 50 minute timer. Pause and resume as needed. Each completed session adds a flowering tree and its minutes to today's totals. |
-| Keep track of meetings | Open **Events** for your agenda and upcoming reminders. Follow the [Google Calendar setup guide](docs/google-calendar.md) to connect a desktop OAuth client. |
+| Keep track of meetings | Open **Events** for your agenda and upcoming reminders. Connect [Google Calendar (beta)](docs/google-calendar.md) from Settings. |
 | Control playback | Play, pause, skip or seek from the bar. Available controls depend on the active Windows media session. |
 | Make the bar fit your desktop | Choose a monitor, edge and size in **Settings → Bar**. The bar follows Windows taskbar colors. The clipboard and other panels follow the app color mode. |
 
@@ -61,7 +61,7 @@ The clipboard, image tools and focus timer work without an account. If another a
 
 **Optional AI** uses a key you add in **Settings → AI** for Groq, OpenAI, Anthropic, Gemini or OpenRouter. Keys are stored in Windows Credential Manager. AI actions send the relevant content to the selected provider. Recognized secrets are masked by default. Check the input before choosing to send unmasked text. Provider charges may apply.
 
-**Optional Calendar** reads calendar lists and events from Google. This release does not bundle Google client credentials. Import your own [Desktop client JSON](docs/google-calendar.md) and sign in. Keep DevClip running for desktop reminders. Calendar events are separate from clipboard history and AI actions.
+**Google Calendar (beta)** is optional. In the official v0.2.1 Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
 
 ## Build from source
 

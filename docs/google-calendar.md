@@ -2,9 +2,17 @@
 
 Open **Settings → Calendar**. Click **Preview** to try a desktop reminder without connecting an account.
 
-## Connect
+## Connect in the v0.2.1 Windows release · Beta
 
-If the button says **Connect Google**, click it and approve read-only calendar list and event access in your browser.
+The official installers include the DevClip Desktop OAuth client. No Google Cloud project or JSON download is needed. Google verification for event access is pending. Google may display an unverified-app warning, limit new connections or block access for managed accounts. If you are unsure, cancel and use Preview. The rest of DevClip works without Calendar.
+
+1. Choose **Connect Google**, select your account in the system browser and review the calendar list and event permissions. Both are read-only.
+2. After granting access, return to Settings and check the last sync. Open **Events** in the bar for the seven-day agenda.
+3. If Google rejects the connection, check your organization’s policy or try again after verification. An expired session can be reconnected in Settings.
+
+[Read the privacy policy](https://devclip-two.vercel.app/privacy.html#calendar).
+
+## Older releases and custom builds
 
 If the button says **Choose client JSON**, this build needs a Google OAuth client first.
 
@@ -13,7 +21,7 @@ If the button says **Choose client JSON**, this build needs a Google OAuth clien
 3. Under [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client. Download its JSON. Keep the file private and outside the repository.
 4. Click **Choose client JSON**, select that file, and sign in with Google in the browser. Grant both read-only permissions. Return to **Settings → Calendar** to see the last sync and up to eight upcoming events.
 
-If Google expires the grant, reconnect. OAuth projects in testing may require repeated sign-in. For a distributed build, the developer can set `DEVCLIP_GOOGLE_CLIENT_ID` and `DEVCLIP_GOOGLE_CLIENT_SECRET` at compile time using a Desktop client. Do not embed a confidential web server client. Follow [Google's desktop OAuth guidance](https://developers.google.com/identity/protocols/oauth2/native-app) and complete applicable verification before distribution.
+For projects in Testing, Google may require weekly sign-in. For a distributed build, the developer can set `DEVCLIP_GOOGLE_CLIENT_ID` and `DEVCLIP_GOOGLE_CLIENT_SECRET` at compile time using a Desktop client. Desktop clients are public. Anyone can recover the desktop values from a distributed binary. Never embed a confidential web server client, personal access token or refresh token. Follow [Google's desktop OAuth guidance](https://developers.google.com/identity/protocols/oauth2/native-app) and complete applicable verification before distribution.
 
 ## Reminders
 

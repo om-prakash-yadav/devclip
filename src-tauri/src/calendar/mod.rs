@@ -164,6 +164,7 @@ async fn sync_events(app: AppHandle, generation: u64, shared: bool) {
         Err(error) => {
             if error == oauth::EXPIRED {
                 inner.status.events.clear();
+                inner.status.synced_at = None;
                 inner.status.connected = false;
             }
             inner.status.error = Some(error);
@@ -334,17 +335,20 @@ pub async fn calendar_connect(app: AppHandle) -> Result<(), String> {
         inner.status.error = None;
     }
     let result = oauth::connect(&cal.http).await;
+    let outcome = result.as_ref().map(|_| ()).map_err(Clone::clone);
     {
         let mut inner = cal.lock();
         inner.status.connecting = false;
         inner.status.connected = result.is_ok();
+        inner.status.synced_at = None;
         inner.status.configured =
             oauth::configured().is_some() || matches!(oauth::load(), Ok(Some(_)));
         inner.status.error = result.as_ref().err().cloned();
+        inner.access = result.ok();
         inner.next_sync = 0;
     }
     cal.wake.notify_one();
-    result.map(|_| ())
+    outcome
 }
 
 #[tauri::command]
