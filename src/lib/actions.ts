@@ -10,6 +10,36 @@ export interface ActionDef {
 
 export const AI_ACTIONS: ActionDef[] = [
   {
+    id: "summarize",
+    label: "Summarize",
+    hint: "Combine notes into one brief with decisions and open questions",
+    suggestedFor: ["plain_text"],
+  },
+  {
+    id: "draft_reply",
+    label: "Draft a reply",
+    hint: "Write an email or chat response using earlier clips as context",
+    suggestedFor: ["plain_text"],
+  },
+  {
+    id: "tasks",
+    label: "Extract tasks",
+    hint: "Turn meeting notes into a checklist with owners and deadlines",
+    suggestedFor: ["plain_text"],
+  },
+  {
+    id: "translate",
+    label: "Translate…",
+    hint: "Choose a target language and preserve formatting",
+    suggestedFor: [],
+  },
+  {
+    id: "excel",
+    label: "Create Excel table",
+    hint: "Extract rows and columns from lists, receipts or JSON",
+    suggestedFor: ["json"],
+  },
+  {
     id: "explain_error",
     label: "Explain Error / Stack Trace",
     hint: "What happened, likely cause, and the fix",

@@ -104,7 +104,60 @@ mod imp {
         last_search: RefCell<Option<(isize, Instant)>>,
     }
 
+    pub struct PasteTarget {
+        element: IUIAutomationElement,
+        pub point: Option<[i32; 2]>,
+    }
+
     impl Reader {
+        /// Locate the insertion point without reading any text from the field.
+        pub fn paste_target(&self, window: isize) -> Option<PasteTarget> {
+            use windows::Win32::UI::Accessibility::{
+                IUIAutomationTextPattern2, UIA_TextPattern2Id, UIA_DocumentControlTypeId,
+            };
+            // SAFETY: read-only calls on this thread's automation client.
+            unsafe {
+                let fg = GetForegroundWindow();
+                if fg.is_invalid() || fg.0 as isize != window { return None; }
+                let mut pid = 0;
+                GetWindowThreadProcessId(fg, Some(&mut pid));
+                if pid == std::process::id() { return None; }
+                let mut el = self.automation.GetFocusedElement().ok()?;
+                let initial = el.CurrentControlType().ok()?;
+                if initial != UIA_EditControlTypeId && initial != UIA_DocumentControlTypeId {
+                    el = self.focused_inside(&el, window)?;
+                }
+                let kind = el.CurrentControlType().ok()?;
+                if (kind != UIA_EditControlTypeId && kind != UIA_DocumentControlTypeId)
+                    || el.CurrentIsPassword().ok()?.as_bool() || !el.CurrentIsEnabled().ok()?.as_bool()
+                    || !el.CurrentHasKeyboardFocus().ok()?.as_bool() || !editable(&el) {
+                    return None;
+                }
+                let mut active = windows::core::BOOL::default();
+                let caret = el.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id)
+                    .and_then(|p| p.GetCaretRange(&mut active)).ok().filter(|_| active.as_bool());
+                let selection = || el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                    .ok()?.GetSelection().ok()?.GetElement(0).ok();
+                let range = caret.or_else(selection);
+                let bounds = el.CurrentBoundingRectangle().ok();
+                let point = range.and_then(|r| r.GetBoundingRectangles().ok())
+                    .and_then(|a| rects_from(a).into_iter().find(|r| r.height() > 0))
+                    .map(|r| [r.left, r.top + r.height() / 2])
+                    .or_else(|| {
+                        let b = bounds?;
+                        if b.right <= b.left || b.bottom <= b.top || kind != UIA_EditControlTypeId { return None; }
+                        Some([b.left + (b.right - b.left) / 2, b.top + (b.bottom - b.top) / 2])
+                    });
+                Some(PasteTarget { element: el, point })
+            }
+        }
+
+        pub fn still_focused(&self, window: isize, target: &PasteTarget) -> bool {
+            let Some(now) = self.paste_target(window) else { return false };
+            // SAFETY: both UIA elements belong to this automation client.
+            unsafe { self.automation.CompareElements(&target.element, &now.element).is_ok_and(|same| same.as_bool()) }
+        }
+
         /// One per thread: initialises COM (MTA) on the calling thread.
         pub fn new() -> Option<Self> {
             // SAFETY: COM init for this thread (harmless if already done),
@@ -409,6 +462,17 @@ mod live {
             let out = reader.describe_window("WhatsApp");
             let _ = t; for l in out.lines().filter(|l| l.contains("search alone")) { println!("{l}"); }
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn paste_target_live() {
+        let reader = super::Reader::new().expect("UI Automation");
+        let window = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        println!("{}", reader.describe_focus());
+        let target = reader.paste_target(window.0 as isize).expect("Focus an editable field");
+        println!("Insertion point {:?}", target.point);
+        assert!(reader.still_focused(window.0 as isize, &target));
     }
 
     #[test]

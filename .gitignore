@@ -4,3 +4,10 @@ src-tauri/target
 src-tauri/gen
 *.log
 .DS_Store
+
+# Local credentials and Google Desktop OAuth downloads
+.env
+.env.*
+!.env.example
+client_secret*.json
+credentials.json

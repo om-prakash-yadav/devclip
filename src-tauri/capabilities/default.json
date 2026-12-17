@@ -5,7 +5,10 @@
   "windows": [
     "main",
     "bar",
-    "rewrite"
+    "reminder",
+    "rewrite",
+    "flight",
+    "clip-preview"
   ],
   "permissions": [
     "core:default"

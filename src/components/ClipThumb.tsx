@@ -10,20 +10,20 @@ export function ClipThumb({ clip, size = "md" }: { clip: ClipSummary; size?: "sm
         src={clip.thumb}
         alt=""
         draggable={false}
-        className={`${box} shrink-0 rounded-md object-cover ring-1 ring-inset ring-zinc-700`}
+        className={`${box} shrink-0 rounded-[7px] object-cover ring-1 ring-inset ring-(--glass-rim)`}
       />
     );
   }
   if (clip.contentType === "color") {
     return (
       <span
-        title={clip.preview}
-        className={`${box} shrink-0 rounded-md ring-1 ring-inset ring-white/15`}
+        title={size === "sm" ? undefined : clip.preview}
+        className={`${box} shrink-0 rounded-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] ring-1 ring-inset ring-white/15`}
         style={{ background: clip.preview }}
       />
     );
   }
-  return <TypeGlyph type={clip.contentType} />;
+  return <TypeGlyph type={clip.contentType} tooltip={size !== "sm"} />;
 }
 
 export function PinIcon({ className = "h-3 w-3", filled = true }: { className?: string; filled?: boolean }) {

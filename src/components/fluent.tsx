@@ -1,10 +1,12 @@
 /**
- * Windows 11 (Fluent) style controls for the Settings window: toggle switch,
- * radio, combo box, text box, buttons, setting cards and info bars.
+ * Glass-styled controls for the Settings sheet: toggle switch, radio, combo
+ * box, text box, buttons, setting cards and info bars. Surfaces use the
+ * liquid-glass classes from index.css.
  */
 import {
   useEffect,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type InputHTMLAttributes,
@@ -27,8 +29,7 @@ export function ToggleSwitch({
   disabled?: boolean;
 }) {
   return (
-    <div className={`flex items-center gap-3 ${disabled ? "opacity-40" : ""}`}>
-      <span className="w-7 text-right text-[13px] text-zinc-200">{checked ? "On" : "Off"}</span>
+    <div className={`flex items-center ${disabled ? "opacity-40" : ""}`}>
       <button
         type="button"
         role="switch"
@@ -36,18 +37,16 @@ export function ToggleSwitch({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`group relative h-5 w-10 shrink-0 rounded-full border outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
+        className={`group relative h-[26px] w-[46px] shrink-0 rounded-full outline-none transition-[background-color,box-shadow] duration-300 ease-glide focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
           checked
-            ? "border-accent bg-accent hover:border-accent-hover hover:bg-accent-hover active:bg-accent-press"
-            : "border-zinc-400/80 bg-black/10 hover:bg-white/[0.06] active:bg-white/[0.04]"
+            ? "bg-accent shadow-[inset_0_1px_2px_rgba(0,0,0,0.15),0_0_14px_-2px_var(--color-accent)]"
+            : "bg-(--glass-fill-hover) shadow-[inset_0_1px_2px_rgba(0,0,0,0.25),inset_0_0_0_1px_var(--glass-line)]"
         }`}
       >
-        {/* The thumb grows on hover and stretches while pressed, like Windows 11. */}
+        {/* A glossy knob that springs across and stretches while pressed. */}
         <span
-          className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-all duration-200 ease-fluent-snap group-hover:h-[14px] group-hover:w-[14px] group-active:h-[14px] group-active:w-[17px] ${
-            checked
-              ? "left-[23px] bg-zinc-950 group-hover:left-[21px] group-active:left-[18px]"
-              : "left-[3px] bg-zinc-300 group-hover:left-[2px] group-active:left-[2px]"
+          className={`absolute left-[2px] top-[2px] h-[22px] w-[22px] rounded-full bg-[#fff] bg-linear-to-b from-[#fff] to-[#f0f0f3] shadow-[0_2px_5px_rgba(0,0,0,0.3),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-all duration-[420ms] ease-spring group-active:w-[27px] ${
+            checked ? "translate-x-[20px] group-active:translate-x-[15px]" : "translate-x-0"
           }`}
         />
       </button>
@@ -62,12 +61,14 @@ export function RadioDot({ checked }: { checked: boolean }) {
     <span
       aria-hidden
       className={`relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
-        checked ? "border-accent bg-accent group-hover:bg-accent-hover" : "border-zinc-400/80 bg-black/10 group-hover:bg-white/[0.06]"
+        checked
+          ? "border-accent bg-accent shadow-[0_0_10px_-2px_var(--color-accent)] group-hover:bg-accent-hover"
+          : "border-zinc-400/60 bg-(--glass-fill) group-hover:bg-(--glass-fill-hover)"
       }`}
     >
       <span
-        className={`rounded-full bg-zinc-950 transition-all duration-200 ease-fluent-snap ${
-          checked ? "h-2 w-2 group-hover:h-2.5 group-hover:w-2.5 group-active:h-1.5 group-active:w-1.5" : "h-0 w-0"
+        className={`rounded-full bg-[#fff] shadow-[0_1px_2px_rgba(0,0,0,0.3)] transition-all duration-300 ease-spring ${
+          checked ? "h-2 w-2 group-active:h-1.5 group-active:w-1.5" : "h-0 w-0"
         }`}
       />
     </span>
@@ -92,10 +93,10 @@ export function FluentButton({ children, onClick, disabled, accent, title, class
       title={title}
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[5px] px-3.5 text-[13px] outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-white disabled:cursor-default ${
+      className={`glass-hover glass-lift inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-default ${
         accent
-          ? "bg-accent text-zinc-950 shadow-[inset_0_-1px_0_rgba(0,0,0,0.25)] hover:bg-accent-hover active:bg-accent-press active:text-zinc-800 disabled:bg-white/[0.08] disabled:text-zinc-500 disabled:shadow-none"
-          : "border border-white/[0.07] border-b-white/[0.03] bg-white/[0.06] text-zinc-100 hover:bg-white/[0.085] active:bg-white/[0.03] active:text-zinc-300 disabled:text-zinc-500 disabled:hover:bg-white/[0.06]"
+          ? "bg-accent text-[#fff] shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_14px_-5px_var(--color-accent)] hover:bg-accent-hover active:bg-accent-press disabled:bg-(--glass-fill-hover) disabled:text-zinc-500 disabled:shadow-none"
+          : "glass-panel text-zinc-100 hover:bg-(--glass-fill-hover) active:bg-(--glass-fill-press) disabled:text-zinc-500"
       } ${className}`}
     >
       {children}
@@ -109,7 +110,7 @@ export function TextBox({ className = "", ...props }: InputHTMLAttributes<HTMLIn
   return (
     <input
       {...props}
-      className={`selectable h-8 min-w-0 rounded-[5px] border border-white/[0.07] border-b-white/40 bg-white/[0.06] px-2.5 text-[13px] text-zinc-100 outline-none transition-colors duration-100 placeholder:text-zinc-500 hover:bg-white/[0.085] focus:border-b-accent focus:bg-[#1c1c1c] focus:shadow-[inset_0_-1px_0_var(--color-accent)] disabled:opacity-40 ${className}`}
+      className={`selectable h-8 min-w-0 rounded-lg bg-(--glass-fill) px-3 text-[13px] text-zinc-100 shadow-[inset_0_1px_2px_rgba(0,0,0,0.18),inset_0_0_0_1px_var(--glass-line)] outline-none transition-[background-color,box-shadow] duration-200 placeholder:text-zinc-400 hover:bg-(--glass-fill-hover) focus:bg-(--glass-fill-hover) focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_color-mix(in_srgb,var(--color-accent)_30%,transparent)] disabled:opacity-40 ${className}`}
     />
   );
 }
@@ -130,6 +131,7 @@ export function ComboBox<T extends string>({
   disabled = false,
   label,
   width = 180,
+  editable = false,
 }: {
   value: T;
   options: ComboOption<T>[];
@@ -137,30 +139,50 @@ export function ComboBox<T extends string>({
   disabled?: boolean;
   label: string;
   width?: number;
+  /** Allow a custom ID without filtering the choices by the current value. */
+  editable?: boolean;
 }) {
+  const listId = useId();
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
-  const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; height: number; up: boolean } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((o) => o.value === value),
-  );
-  const current = options[selectedIndex];
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const current = options[selectedIndex] ?? options[0];
+  const toggle = () => {
+    setHighlight(Math.max(0, selectedIndex));
+    setOpen((o) => !o);
+  };
 
   useLayoutEffect(() => {
-    if (!open || !buttonRef.current) return;
-    const r = buttonRef.current.getBoundingClientRect();
-    const listHeight = options.length * 36 + 10;
-    const up = r.bottom + 4 + listHeight > window.innerHeight - 8 && r.top - listHeight > 8;
-    setPos({ left: r.left, top: up ? r.top - listHeight - 4 : r.bottom + 4, width: Math.max(r.width, width), up });
-  }, [open, options.length, width]);
+    if (!open || !anchorRef.current) return;
+    const r = anchorRef.current.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const desired = options.length * 36 + 10;
+    const up = below < desired && above > below;
+    const available = up ? above : below;
+    const rows = Math.max(1, Math.floor((available - 10) / 36));
+    const height = Math.min(desired, rows * 36 + 10);
+    const menuWidth = Math.min(window.innerWidth - 16, Math.max(r.width, editable ? 380 : width));
+    setPos({
+      left: Math.max(8, Math.min(r.right - menuWidth, window.innerWidth - menuWidth - 8)),
+      top: up ? r.top - height - 4 : r.bottom + 4,
+      width: menuWidth, height, up,
+    });
+  }, [open, options.length, width, editable]);
+
+  useLayoutEffect(() => {
+    if (open && pos) listRef.current?.children[highlight]?.scrollIntoView({ block: "nearest" });
+  }, [highlight, open, pos]);
 
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (listRef.current?.contains(e.target as Node) || buttonRef.current?.contains(e.target as Node)) return;
+      if (listRef.current?.contains(e.target as Node) || anchorRef.current?.contains(e.target as Node)) return;
       setOpen(false);
     };
     const onScroll = (e: Event) => {
@@ -168,8 +190,12 @@ export function ComboBox<T extends string>({
     };
     window.addEventListener("mousedown", close, true);
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("blur", () => setOpen(false), { once: true });
+    const dismiss = () => setOpen(false);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
     return () => {
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
       window.removeEventListener("mousedown", close, true);
       window.removeEventListener("scroll", onScroll, true);
     };
@@ -179,16 +205,15 @@ export function ComboBox<T extends string>({
     const option = options[index];
     if (option) onChange(option.value);
     setOpen(false);
-    buttonRef.current?.focus();
+    (inputRef.current ?? buttonRef.current)?.focus();
   };
 
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement | HTMLInputElement>) => {
     if (disabled) return;
     if (!open) {
-      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "F4") {
+      if ((!editable && (e.key === "Enter" || e.key === " ")) || e.key === "ArrowDown" || e.key === "F4") {
         e.preventDefault();
-        setHighlight(selectedIndex);
-        setOpen(true);
+        toggle();
       }
       return;
     }
@@ -202,7 +227,10 @@ export function ComboBox<T extends string>({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setHighlight((h) => Math.max(h - 1, 0));
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      setHighlight(e.key === "Home" ? 0 : options.length - 1);
+    } else if (e.key === "Enter" || (!editable && e.key === " ")) {
       e.preventDefault();
       choose(highlight);
     } else if (e.key === "Tab") {
@@ -211,21 +239,58 @@ export function ComboBox<T extends string>({
   };
 
   return (
-    <>
+    <div ref={anchorRef} className="relative" style={{ width }}>
+      {editable ? (
+        <>
+          <input
+            ref={inputRef}
+            role="combobox"
+            aria-label={label}
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={open ? listId + "-" + highlight : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+            value={value}
+            title={value}
+            placeholder="Choose or type a model"
+            onKeyDown={onKeyDown}
+            onClick={() => { if (!open) toggle(); }}
+            onChange={(e) => {
+              setOpen(false);
+              onChange(e.target.value as T);
+            }}
+            className="selectable glass-panel h-8 w-full rounded-lg pl-3 pr-9 font-sans text-[13px] text-zinc-100 outline-none focus:ring-2 focus:ring-accent/60"
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label="Show available models"
+            title="Show available models"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { inputRef.current?.focus(); toggle(); }}
+            className="absolute inset-y-0 right-0 grid w-8 place-items-center rounded-lg hover:bg-(--glass-fill-hover)"
+          >
+            <ChevronDown className={`size-3 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+        </>
+      ) : (
       <button
         ref={buttonRef}
         type="button"
+        role="combobox"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open ? listId + "-" + highlight : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={label}
         disabled={disabled}
         onKeyDown={onKeyDown}
-        onClick={() => {
-          setHighlight(selectedIndex);
-          setOpen((o) => !o);
-        }}
-        style={{ minWidth: width }}
-        className="group flex h-8 items-center justify-between gap-3 rounded-[5px] border border-white/[0.07] border-b-white/[0.03] bg-white/[0.06] pl-3 pr-2.5 text-left text-[13px] text-zinc-100 outline-none transition-colors duration-100 hover:bg-white/[0.085] focus-visible:ring-2 focus-visible:ring-white active:bg-white/[0.03] disabled:opacity-40 disabled:hover:bg-white/[0.06]"
+        onClick={toggle}
+        style={{ width }}
+        className="glass-panel glass-hover group flex h-8 items-center justify-between gap-3 rounded-lg pl-3 pr-2.5 text-left text-[13px] text-zinc-100 outline-none hover:bg-(--glass-fill-hover) focus-visible:ring-2 focus-visible:ring-accent/60 active:bg-(--glass-fill-press) disabled:opacity-40"
       >
         <span className="truncate">{current?.label}</span>
         <ChevronDown
@@ -234,15 +299,17 @@ export function ComboBox<T extends string>({
           }`}
         />
       </button>
+      )}
       {open &&
         pos &&
         createPortal(
           <div
+            id={listId}
             ref={listRef}
             role="listbox"
             aria-label={label}
-            style={{ left: pos.left, top: pos.top, width: pos.width }}
-            className={`fixed z-50 rounded-lg border border-black/50 bg-flyout p-[5px] font-sans shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+            style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.height }}
+            className={`glass-flyout scroll-fluent fixed z-50 overflow-y-auto overscroll-contain rounded-xl p-[5px] font-sans ${
               pos.up ? "anim-rise" : "anim-drop"
             }`}
           >
@@ -251,24 +318,27 @@ export function ComboBox<T extends string>({
               return (
                 <div
                   key={option.value}
+                  id={listId + "-" + i}
                   role="option"
                   aria-selected={selected}
-                  onMouseEnter={() => setHighlight(i)}
+                  onMouseMove={() => setHighlight(i)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(i)}
-                  className={`relative flex h-9 cursor-default items-center rounded-[5px] px-3 text-[13px] text-zinc-100 transition-colors duration-75 ${
-                    i === highlight ? "bg-white/[0.07]" : selected ? "bg-white/[0.05]" : ""
+                  className={`relative flex h-9 cursor-default items-center gap-2 rounded-lg pl-2 pr-3 text-[13px] transition-colors duration-100 ${
+                    i === highlight
+                      ? "bg-accent text-[#fff] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+                      : "text-zinc-100"
                   }`}
                 >
-                  {selected && <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent" />}
-                  {option.label}
+                  <span className="w-4 shrink-0 text-center text-[11px]">{selected ? "✓" : ""}</span>
+                  <span title={option.label} className="truncate">{option.label}</span>
                 </div>
               );
             })}
           </div>,
           document.body,
         )}
-    </>
+    </div>
   );
 }
 
@@ -293,27 +363,27 @@ export function SettingCard({
 }) {
   return (
     <div
-      className={`rounded-md border border-card-border bg-card transition-colors duration-100 hover:bg-card-hover ${
+      className={`settings-card rounded-xl ${
         disabled ? "pointer-events-none opacity-50" : ""
       }`}
     >
-      <div className="flex min-h-[66px] items-center gap-4 px-4 py-3">
+      <div className="flex min-h-[62px] items-center gap-3 px-4 py-3">
         {icon && <span className="flex h-5 w-5 shrink-0 items-center justify-center text-zinc-200">{icon}</span>}
         <div className="min-w-0 flex-1">
           <div className="text-[13.5px] leading-5 text-zinc-100">{title}</div>
-          {description && <div className="text-[12px] leading-4 text-zinc-400">{description}</div>}
+          {description && <div className="mt-0.5 text-[12px] leading-4 text-zinc-300 [overflow-wrap:anywhere]">{description}</div>}
         </div>
         {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
       </div>
-      {footer && <div className="border-t border-black/30 px-4 py-3 pl-[52px]">{footer}</div>}
+      {footer && <div className="px-4 pb-3 pl-12">{footer}</div>}
     </div>
   );
 }
 
 export function SettingGroup({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-1">
-      {title && <h3 className="mb-1 mt-3 text-[13.5px] font-semibold text-zinc-100 first:mt-0">{title}</h3>}
+    <section className="flex flex-col gap-1.5">
+      {title && <h3 className="px-1 text-[13px] font-semibold text-zinc-200">{title}</h3>}
       {children}
     </section>
   );
@@ -327,30 +397,30 @@ export function InfoBar({
   children: ReactNode;
 }) {
   const styles = {
-    info: { box: "bg-white/[0.04] border-white/[0.06]", icon: "bg-accent text-zinc-950", glyph: "i" },
-    success: { box: "bg-[#393d1b] border-[#393d1b]", icon: "bg-[#6ccb5f] text-zinc-950", glyph: "✓" },
-    warning: { box: "bg-[#433519] border-[#433519]", icon: "bg-[#fce100] text-zinc-950", glyph: "!" },
-    error: { box: "bg-[#442726] border-[#442726]", icon: "bg-[#ff99a4] text-zinc-950", glyph: "✕" },
+    info: { box: "text-zinc-300 !px-1 !py-1", icon: "border border-current text-zinc-300", glyph: "i" },
+    success: { box: "bg-success-bg/70 ring-1 ring-inset ring-success/20", icon: "bg-success text-zinc-950", glyph: "✓" },
+    warning: { box: "bg-caution-bg/70 ring-1 ring-inset ring-caution/20", icon: "bg-caution text-zinc-950", glyph: "!" },
+    error: { box: "bg-critical-bg/70 ring-1 ring-inset ring-critical/25", icon: "bg-critical text-zinc-950", glyph: "✕" },
   }[tone];
   return (
-    <div className={`anim-rise flex items-start gap-3 rounded-md border px-4 py-3 text-[12.5px] text-zinc-200 ${styles.box}`}>
+    <div className={`anim-rise flex items-start gap-3 rounded-xl px-4 py-3 text-[12.5px] text-zinc-200 ${styles.box}`}>
       <span
         className={`mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${styles.icon}`}
       >
         {styles.glyph}
       </span>
-      <div className="min-w-0 flex-1 leading-[18px]">{children}</div>
+      <div className="min-w-0 flex-1 leading-[18px] [overflow-wrap:anywhere]">{children}</div>
     </div>
   );
 }
 
 export function Badge({ tone, children }: { tone: "success" | "neutral" | "accent"; children: ReactNode }) {
   const cls = {
-    success: "bg-[#6ccb5f]/15 text-[#8fdb84]",
-    neutral: "bg-white/[0.06] text-zinc-400",
+    success: "bg-success/15 text-success-text",
+    neutral: "bg-(--glass-fill-hover) text-zinc-400",
     accent: "bg-accent/15 text-accent",
   }[tone];
-  return <span className={`inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium ${cls}`}>{children}</span>;
+  return <span className={`inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium ${cls}`}>{children}</span>;
 }
 
 // ───────────────────────── Icons (Fluent-like line icons) ─────────────────────────

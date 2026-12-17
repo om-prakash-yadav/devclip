@@ -9,30 +9,38 @@ import type {
   BarContext,
   BarLayout,
   FileAction,
+  PaletteView,
   MediaCommand,
   MediaState,
   RewriteOutcome,
+  RewriteMode,
   RewriteOverlayEvent,
   SelectedItem,
   TextSelectionInfo,
   ClipDetail,
+  ClipFilters,
   GeneralSettings,
   MonitorInfo,
   ClipSummary,
-  IndexStatus,
   Provider,
+  Theme,
 } from "./types";
 
 /** Typed wrappers around the Rust IPC commands in `src-tauri/src/commands.rs`. */
 export const api = {
-  searchClips: (query: string, limit = 100) =>
-    invoke<ClipSummary[]>("search_clips", { query, limit }),
+  searchClips: (query: string, limit = 100, filters?: ClipFilters) =>
+    invoke<ClipSummary[]>("search_clips", {
+      query, limit,
+      filters: filters && {
+        types: filters.types, pinned: filters.pinned, sensitive: filters.sensitive,
+        since: filters.days ? Date.now() - filters.days * 86_400_000 : null,
+      },
+    }),
   getClip: (id: number, reveal = false) => invoke<ClipDetail>("get_clip", { id, reveal }),
   pasteClip: (id: number) => invoke<void>("paste_clip", { id }),
   copyClip: (id: number) => invoke<void>("copy_clip", { id }),
   deleteClip: (id: number) => invoke<boolean>("delete_clip", { id }),
   hidePalette: () => invoke<void>("hide_palette"),
-  getIndexStatus: () => invoke<IndexStatus>("get_index_status"),
   pasteText: (text: string, paste: boolean) => invoke<void>("paste_text", { text, paste }),
   togglePin: (id: number) => invoke<boolean>("toggle_pin", { id }),
   listPinned: () => invoke<ClipSummary[]>("list_pinned"),
@@ -42,13 +50,12 @@ export const api = {
   listMonitors: () => invoke<MonitorInfo[]>("list_monitors"),
   getBarContext: () => invoke<BarContext>("get_bar_context"),
   mediaControl: (command: MediaCommand) => invoke<void>("media_control", { command }),
-  mediaPip: () => invoke<void>("media_pip"),
-  rewriteSelection: () => invoke<RewriteOutcome>("rewrite_selection"),
+  rewriteSelection: (mode: RewriteMode) => invoke<RewriteOutcome>("rewrite_selection", { mode }),
   cancelRewrite: () => invoke<void>("cancel_rewrite"),
   runFileAction: (action: FileAction, paths: string[]) =>
     invoke<ActionOutcome>("run_file_action", { action, paths }),
   copyPaths: (paths: string[]) => invoke<void>("copy_paths", { paths }),
-  openPalette: (settings = false) => invoke<void>("open_palette", { settings }),
+  openPalette: (view: PaletteView = "clipboard") => invoke<void>("open_palette", { view }),
 
   getAiSettings: () => invoke<AiSettingsView>("get_ai_settings"),
   saveAiSettings: (settings: AiSettings) => invoke<AiSettings>("save_ai_settings", { settings }),
@@ -58,17 +65,17 @@ export const api = {
   testAiProvider: (provider: Provider) => invoke<string[]>("test_ai_provider", { provider }),
   runAiAction: (request: AiRequest) => invoke<void>("run_ai_action", { request }),
   cancelAiAction: (requestId: string) => invoke<void>("cancel_ai_action", { requestId }),
+  /** Null where the taskbar mode is unknown (non-Windows). */
+  getSystemTheme: () => invoke<Theme | null>("get_system_theme"),
 };
 
 export const events = {
   onClipsChanged: (handler: (id: number) => void): Promise<UnlistenFn> =>
     listen<number>("clips-changed", (e) => handler(e.payload)),
-  onPaletteShown: (handler: () => void): Promise<UnlistenFn> =>
-    listen("palette-shown", () => handler()),
-  onIndexStatus: (handler: () => void): Promise<UnlistenFn> => listen("index-status", () => handler()),
+  onPaletteShown: (handler: (view: PaletteView) => void): Promise<UnlistenFn> =>
+    listen<PaletteView>("palette-shown", (e) => handler(e.payload)),
   onAiStream: (handler: (event: AiStreamEvent) => void): Promise<UnlistenFn> =>
     listen<AiStreamEvent>("ai-stream", (e) => handler(e.payload)),
-  onOpenSettings: (handler: () => void): Promise<UnlistenFn> => listen("open-settings", () => handler()),
   onBarLayout: (handler: (layout: BarLayout) => void): Promise<UnlistenFn> =>
     listen<BarLayout>("bar-layout", (e) => handler(e.payload)),
   onSelectionChanged: (handler: (selection: SelectedItem[] | null) => void): Promise<UnlistenFn> =>
@@ -79,6 +86,8 @@ export const events = {
     listen<TextSelectionInfo | null>("text-selection-changed", (e) => handler(e.payload)),
   onRewriteOverlay: (handler: (event: RewriteOverlayEvent) => void): Promise<UnlistenFn> =>
     listen<RewriteOverlayEvent>("rewrite-overlay", (e) => handler(e.payload)),
+  onThemeChanged: (handler: (theme: Theme) => void): Promise<UnlistenFn> =>
+    listen<Theme>("theme-changed", (e) => handler(e.payload)),
 };
 
 export function errorMessage(err: unknown): string {

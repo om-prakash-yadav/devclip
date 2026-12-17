@@ -4,8 +4,6 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::Notify;
 
-use crate::ai::embedder::Embedder;
-use crate::ai::vector_index::VectorIndex;
 use crate::clipboard::writer::ClipboardWriter;
 use crate::db::Db;
 use crate::settings::GeneralSettings;
@@ -14,8 +12,6 @@ use crate::settings::GeneralSettings;
 pub struct AppState {
     pub db: Db,
     pub writer: ClipboardWriter,
-    pub embedder: Arc<Embedder>,
-    pub index: Arc<VectorIndex>,
     /// Shared HTTP client (connection pooling for Groq / local LLM).
     pub http: reqwest::Client,
     /// Running AI requests by id; notifying one cancels it.

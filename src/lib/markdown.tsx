@@ -77,7 +77,7 @@ function renderInline(text: string): ReactNode[] {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, i) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
-        <code key={i} className="rounded bg-zinc-800 px-1 py-px font-mono text-[0.92em] text-zinc-100">
+        <code key={i} className="rounded-md bg-(--glass-fill-hover) px-1 py-px font-mono text-[0.92em] text-zinc-100">
           {part.slice(1, -1)}
         </code>
       );
@@ -96,8 +96,8 @@ function renderInline(text: string): ReactNode[] {
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const html = highlightFenced(code, lang);
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
-      {lang && <div className="border-b border-zinc-800/80 px-3 py-1 font-mono text-[10px] uppercase text-zinc-500">{lang}</div>}
+    <div className="glass-panel overflow-hidden rounded-xl">
+      {lang && <div className="glass-divider border-b px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">{lang}</div>}
       {html !== null ? (
         // highlight.js escapes its input; the HTML contains only its own spans.
         <pre className="scroll-thin overflow-x-auto px-3 py-2 font-mono text-[12px] leading-relaxed text-zinc-200" dangerouslySetInnerHTML={{ __html: html }} />

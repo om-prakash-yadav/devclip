@@ -34,7 +34,7 @@ export function PreviewPane({ clip, revealed, onToggleReveal }: PreviewPaneProps
   }, [clipId, revealed]);
 
   if (!clip) {
-    return <div className="flex h-full items-center justify-center text-xs text-zinc-600">Nothing selected</div>;
+    return <div className="flex h-full items-center justify-center text-xs text-zinc-500">Nothing selected</div>;
   }
   if (error) {
     return <div className="flex h-full items-center justify-center px-6 text-xs text-rose-300">{error}</div>;
@@ -45,8 +45,8 @@ export function PreviewPane({ clip, revealed, onToggleReveal }: PreviewPaneProps
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="scroll-thin selectable min-h-0 flex-1 overflow-auto px-4 py-3">
+    <div key={detail.id} className="anim-fade flex h-full min-h-0 flex-col">
+      <div className="scroll-thin selectable min-h-0 flex-1 overflow-auto px-5 py-4">
         <ClipBody detail={detail} />
       </div>
       <Metadata detail={detail} revealed={revealed} onToggleReveal={onToggleReveal} />
@@ -63,7 +63,7 @@ function ClipBody({ detail }: { detail: ClipDetail }) {
           src={detail.image}
           alt={content}
           draggable={false}
-          className="max-h-full max-w-full rounded-md object-contain ring-1 ring-zinc-800 [background:repeating-conic-gradient(#27272a_0_25%,#18181b_0_50%)_0_0/16px_16px]"
+          className="max-h-full max-w-full rounded-xl object-contain shadow-[0_12px_30px_-12px_rgba(0,0,0,0.5)] ring-1 ring-(--glass-rim) [background:repeating-conic-gradient(var(--color-zinc-800)_0_25%,var(--color-zinc-900)_0_50%)_0_0/16px_16px]"
         />
       </div>
     );
@@ -74,7 +74,10 @@ function ClipBody({ detail }: { detail: ClipDetail }) {
   if (contentType === "color") {
     return (
       <div className="flex flex-col items-start gap-3">
-        <div className="h-28 w-full rounded-lg ring-1 ring-inset ring-white/15" style={{ background: content.trim() }} />
+        <div
+          className="h-28 w-full rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_0_0_1px_rgba(255,255,255,0.12),0_12px_30px_-14px_rgba(0,0,0,0.5)]"
+          style={{ background: content.trim() }}
+        />
         <code className="font-mono text-[14px] text-zinc-100">{content.trim()}</code>
       </div>
     );
@@ -87,7 +90,9 @@ function ClipBody({ detail }: { detail: ClipDetail }) {
     return highlight(source, contentType);
   }, [content, contentType, redacted]);
 
-  const pre = "whitespace-pre-wrap break-words font-mono text-[12.5px] leading-relaxed text-zinc-200";
+  const pre = `whitespace-pre-wrap break-words leading-relaxed text-zinc-200 ${
+    ["plain_text", "email", "phone", "markdown"].includes(contentType) ? "font-sans text-[14px]" : "font-mono text-[13px]"
+  }`;
 
   if (highlighted) {
     // highlight.js escapes its input, so this HTML contains only its own spans.
@@ -100,7 +105,7 @@ function ClipBody({ detail }: { detail: ClipDetail }) {
     return <pre className={pre}>{renderErrorLog(content)}</pre>;
   }
   if (contentType === "url") {
-    return <p className="break-all font-mono text-[13px] text-blue-300">{content}</p>;
+    return <p className="break-all font-sans text-[13px] text-blue-300">{content}</p>;
   }
   return <pre className={pre}>{content}</pre>;
 }
@@ -111,9 +116,9 @@ function FileList({ paths }: { paths: string[] }) {
       {paths.map((path) => {
         const name = path.split(/[\\/]/).pop() || path;
         return (
-          <li key={path} className="flex flex-col rounded-md bg-zinc-900/60 px-3 py-2 ring-1 ring-inset ring-zinc-800">
+          <li key={path} className="glass-panel glass-hover flex flex-col rounded-xl px-3.5 py-2.5">
             <span className="text-[13px] text-zinc-100">{name}</span>
-            <span className="truncate font-mono text-[11px] text-zinc-500" title={path}>
+            <span className="truncate font-sans text-[12px] text-zinc-500" title={path}>
               {path}
             </span>
           </li>
@@ -160,18 +165,21 @@ function Metadata({
   onToggleReveal: () => void;
 }) {
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-zinc-800/80 px-4 py-2.5 text-[11px] text-zinc-500">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <TypeBadge type={detail.contentType} />
-        {detail.kind === "text" && <span>{formatCount(detail.charCount, "char")}</span>}
-        {detail.kind === "text" && <span>{formatCount(detail.lineCount, "line")}</span>}
-        {detail.kind === "files" && <span>{formatCount(detail.lineCount, "file")}</span>}
-        {detail.kind === "image" && <span>{detail.content.replace(/^Image /, "")}</span>}
-        {detail.pinned && <span className="text-violet-300/80">Pinned</span>}
-        <span className="ml-auto">{absoluteTime(detail.createdAt)}</span>
-      </div>
+    <div className="flex shrink-0 flex-col gap-2 px-5 pb-4 text-[11px] text-zinc-400">
+      <details>
+        <summary onMouseDown={(e) => e.preventDefault()} className="ml-auto w-fit cursor-pointer text-zinc-300 hover:text-zinc-50">Details</summary>
+        <div className="anim-fade mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <TypeBadge type={detail.contentType} />
+          {detail.kind === "text" && <span>{formatCount(detail.charCount, "char")}</span>}
+          {detail.kind === "text" && <span>{formatCount(detail.lineCount, "line")}</span>}
+          {detail.kind === "files" && <span>{formatCount(detail.lineCount, "file")}</span>}
+          {detail.kind === "image" && <span>{detail.content.replace(/^Image /, "")}</span>}
+          {detail.pinned && <span className="text-violet-300/80">Pinned</span>}
+          <span className="ml-auto">{absoluteTime(detail.createdAt)}</span>
+        </div>
+      </details>
       {detail.isSensitive && (
-        <div className="flex items-center gap-2 rounded-md bg-amber-400/5 px-2 py-1.5 text-amber-300/90 ring-1 ring-inset ring-amber-400/15">
+        <div className="flex items-center gap-2 rounded-xl bg-amber-400/[0.07] px-2.5 py-1.5 text-amber-300/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ring-1 ring-inset ring-amber-400/20">
           <LockIcon />
           <span className="min-w-0 flex-1 truncate">
             Secret Guard: {detail.findings.length > 0 ? detail.findings.join(", ").replaceAll("_", " ") : "sensitive content"}
@@ -179,12 +187,12 @@ function Metadata({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
+            title={revealed ? "Hide (Alt+R)" : "Reveal (Alt+R)"}
             onClick={onToggleReveal}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-amber-200 hover:bg-amber-400/10"
+            className="glass-hover glass-lift flex items-center gap-1 rounded-lg px-2 py-0.5 text-amber-200 hover:bg-amber-400/10"
           >
             <EyeIcon off={revealed} />
             {revealed ? "Hide" : "Reveal"}
-            <kbd className="ml-1 font-sans text-[10px] text-amber-300/60">Alt+R</kbd>
           </button>
         </div>
       )}

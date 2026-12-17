@@ -32,7 +32,7 @@ pub const MAX_SELECTION: u32 = 500;
 
 #[cfg(windows)]
 mod imp {
-    use windows::core::Interface;
+    use windows::core::{w, Interface};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, IServiceProvider, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
@@ -41,7 +41,7 @@ mod imp {
     use windows::Win32::UI::Shell::{
         IFolderView2, IShellBrowser, IShellWindows, ShellWindows, SIGDN_FILESYSPATH, SID_STopLevelBrowser,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GetForegroundWindow, IsWindowVisible, GA_ROOT};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetAncestor, GetClassNameW, GetForegroundWindow, IsWindowVisible, GA_ROOT};
 
     use super::{SelectedItem, MAX_SELECTION};
 
@@ -97,6 +97,7 @@ mod imp {
         let _ = Explorer::new();
         unsafe {
             let fg = GetForegroundWindow();
+            println!("active tab {:?}", active_tab(fg));
             println!("foreground {:?} explorer={}", fg.0, is_explorer(fg));
             let windows: IShellWindows = match CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) {
                 Ok(w) => w,
@@ -127,8 +128,15 @@ mod imp {
         String::from_utf16_lossy(&buf[..len.min(buf.len())]) == "CabinetWClass"
     }
 
+    // Explorer keeps inactive views visible behind the active tab. The
+    // frontmost ShellTabWindowClass is the browser for the selected tab.
+    unsafe fn active_tab(fg: HWND) -> Option<HWND> {
+        FindWindowExW(Some(fg), None, w!("ShellTabWindowClass"), None).ok()
+    }
+
     /// SAFETY: COM must be initialised on this thread.
     unsafe fn selection_in(windows: &IShellWindows, fg: HWND) -> windows::core::Result<Vec<SelectedItem>> {
+        let active = active_tab(fg);
         let count = windows.Count()?;
         for i in 0..count {
             let Ok(disp) = windows.Item(&VARIANT::from(i)) else { continue };
@@ -136,12 +144,11 @@ mod imp {
             let Ok(browser) = sp.QueryService::<IShellBrowser>(&SID_STopLevelBrowser) else { continue };
             // Windows 11 reports the tab's own window here; compare its top-level owner.
             match browser.GetWindow() {
-                Ok(hwnd) if GetAncestor(hwnd, GA_ROOT) == fg => {}
+                Ok(hwnd) if GetAncestor(hwnd, GA_ROOT) == fg && active.map_or(true, |tab| tab == hwnd) => {}
                 _ => continue,
             }
             let Ok(view) = browser.QueryActiveShellView() else { continue };
-            // Windows 11 tabs share one top-level window; only the active
-            // tab's view window is visible.
+            // Ignore hidden or closing views.
             match view.GetWindow() {
                 Ok(view_hwnd) if IsWindowVisible(view_hwnd).as_bool() => {}
                 _ => continue,

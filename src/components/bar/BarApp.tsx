@@ -1,25 +1,31 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ClipThumb } from "../ClipThumb";
+import { useClipPreview } from "./ClipPreview";
+import { EventsButton } from "../Calendar";
+import { FocusButton } from "../focus/FocusGrove";
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, events } from "../../lib/api";
 import type {
+  ClipSummary,
   BarLayout,
   BarSize,
-  FileAction,
   MediaCommand,
   MediaState,
   SelectedItem,
+  RewriteMode,
   TextSelectionInfo,
 } from "../../lib/types";
 
 /** Per-size metrics: control height, text size, icon size, whether labels fit. */
 const METRICS: Record<BarSize, { control: string; text: string; icon: string; art: string; labels: boolean }> = {
-  small: { control: "h-6", text: "text-[11px]", icon: "h-3.5 w-3.5", art: "h-5 w-5", labels: false },
-  medium: { control: "h-7", text: "text-[12px]", icon: "h-4 w-4", art: "h-6 w-6", labels: true },
+  small: { control: "h-6", text: "text-[12px]", icon: "h-3.5 w-3.5", art: "h-5 w-5", labels: false },
+  medium: { control: "h-7", text: "text-[13px]", icon: "h-4 w-4", art: "h-6 w-6", labels: true },
   large: { control: "h-9", text: "text-[13px]", icon: "h-[18px] w-[18px]", art: "h-8 w-8", labels: true },
 };
 
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff"]);
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "ico", "tga", "qoi", "pam", "ppm", "pgm", "pbm", "pnm", "ff", "hdr", "exr"]);
 
-type ActionId = FileAction | "copy_paths";
+type ActionId = "images" | "zip" | "copy_paths";
 interface Suggestion {
   id: ActionId;
   label: string;
@@ -31,12 +37,9 @@ function suggestions(items: SelectedItem[]): Suggestion[] {
   if (items.length === 0) return [];
   const images = items.filter((i) => !i.isDir && IMAGE_EXTS.has(i.ext));
   const out: Suggestion[] = [];
-  if (images.length === items.length) {
-    if (images.some((i) => i.ext !== "png")) out.push({ id: "to_png", label: "Convert to PNG", icon: <ConvertIcon /> });
-    if (images.some((i) => i.ext !== "jpg" && i.ext !== "jpeg"))
-      out.push({ id: "to_jpg", label: "Convert to JPG", icon: <ConvertIcon /> });
-    out.push({ id: "to_pdf", label: images.length > 1 ? "Combine into PDF" : "Save as PDF", icon: <PdfIcon /> });
-    out.push({ id: "resize_half", label: "Resize 50%", icon: <ResizeIcon /> });
+  if (images.length) {
+    out.push({ id: "images", label: "Image tools", icon: <ImageIcon /> });
+    if (images.length === items.length) return out;
   }
   out.push({ id: "zip", label: "Compress to ZIP", icon: <ZipIcon /> });
   out.push({ id: "copy_paths", label: items.length > 1 ? "Copy paths" : "Copy path", icon: <PathIcon /> });
@@ -61,6 +64,13 @@ type Toast = { tone: "ok" | "error"; text: string; key: number };
  * keeps its selection while you click an action here.
  */
 export function BarApp() {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void invoke("bar_ready").catch(console.error);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const [layout, setLayout] = useState<BarLayout>({ edge: "bottom", size: "medium" });
   const [selection, setSelection] = useState<SelectedItem[] | null>(null);
   const [media, setMedia] = useState<MediaState | null>(null);
@@ -104,7 +114,10 @@ export function BarApp() {
     const paths = items.map((i) => i.path);
     setRunning(id);
     try {
-      if (id === "copy_paths") {
+      if (id === "images") {
+        const images = items.filter((i) => !i.isDir && IMAGE_EXTS.has(i.ext)).map((i) => i.path);
+        await api.openPalette({ images });
+      } else if (id === "copy_paths") {
         await api.copyPaths(paths);
         showToast("ok", paths.length > 1 ? `Copied ${paths.length} paths` : "Path copied");
       } else {
@@ -119,14 +132,14 @@ export function BarApp() {
   };
 
   /** Rewrites the selected text in place; pressed again while running, stops it. */
-  const rewrite = async () => {
+  const rewrite = async (mode: RewriteMode) => {
     if (rewriting) {
       void api.cancelRewrite();
       return;
     }
     setRewriting(true);
     try {
-      const outcome = await api.rewriteSelection();
+      const outcome = await api.rewriteSelection(mode);
       if (outcome === "rewritten") showToast("ok", "Rewritten — Ctrl+Z to undo");
       else if (outcome === "unchanged") showToast("ok", "Looks good — nothing to change");
     } catch (err) {
@@ -136,50 +149,33 @@ export function BarApp() {
     }
   };
 
+  // The edge facing the screen catches a specular highlight, like a glass shelf.
   const edgeLine = {
-    bottom: "border-t shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
-    top: "border-b shadow-[inset_0_-1px_0_rgba(255,255,255,0.05)]",
-    left: "border-r shadow-[inset_-1px_0_0_rgba(255,255,255,0.05)]",
-    right: "border-l shadow-[inset_1px_0_0_rgba(255,255,255,0.05)]",
+    bottom: "shadow-[inset_0_1px_0_var(--glass-rim-hi)]",
+    top: "shadow-[inset_0_-1px_0_var(--glass-rim-hi)]",
+    left: "shadow-[inset_-1px_0_0_var(--glass-rim-hi)]",
+    right: "shadow-[inset_1px_0_0_var(--glass-rim-hi)]",
   }[layout.edge];
-  const gradient = horizontal ? "bg-gradient-to-b" : "bg-gradient-to-r";
+  const gradient = {
+    bottom: "bg-linear-to-b",
+    top: "bg-linear-to-t",
+    left: "bg-linear-to-l",
+    right: "bg-linear-to-r",
+  }[layout.edge];
   const items = selection ?? [];
   const actions = suggestions(items);
+  const imageOnly = actions.length === 1 && actions[0].id === "images";
 
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className={`flex h-full w-full overflow-hidden border-white/[0.07] ${gradient} from-zinc-900 to-[#0c0c0f] font-sans text-zinc-300 ${edgeLine} ${
+      data-size={layout.size}
+      data-images={imageOnly || undefined}
+      className={`fluent-bar flex h-full w-full overflow-hidden border-(--glass-rim) bg-(--glass-tint) ${gradient} from-(--glass-sheen) to-transparent font-sans text-zinc-300 ${edgeLine} ${
         m.text
-      } ${horizontal ? "flex-row items-center gap-1.5 px-2" : "flex-col items-center gap-1.5 py-2"}`}
+      } ${horizontal ? "flex-row items-center gap-2 px-3" : "flex-col items-center gap-1.5 py-2"}`}
     >
-      <button
-        type="button"
-        title="Open DevClip  (Ctrl+Shift+V)"
-        onClick={() => void api.openPalette()}
-        className={`flex shrink-0 items-center gap-2 rounded-lg px-1 ${m.control} transition-colors hover:bg-white/[0.06]`}
-      >
-        <Logo className={layout.size === "small" ? "h-5 w-5" : layout.size === "medium" ? "h-[22px] w-[22px]" : "h-7 w-7"} />
-        {horizontal && m.labels && (
-          <span className="font-semibold tracking-tight text-zinc-100">
-            Dev<span className="text-violet-300">Clip</span>
-          </span>
-        )}
-      </button>
-
-      <Divider horizontal={horizontal} />
-
-      <button
-        type="button"
-        title="Clipboard history  (Ctrl+Shift+V)"
-        onClick={() => void api.openPalette()}
-        className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2 text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-zinc-50 active:bg-white/[0.03] ${m.control}`}
-      >
-        <ClipboardIcon className={m.icon} />
-        {horizontal && m.labels && <span>Clipboard</span>}
-      </button>
-
-      <Divider horizontal={horizontal} />
+      <RecentClips edge={layout.edge} control={m.control} showToast={showToast} />
 
       {/* ── Context: File Explorer selection, or selected text ── */}
       <div
@@ -198,7 +194,7 @@ export function BarApp() {
           </span>
         ) : actions.length > 0 ? (
           <>
-            {horizontal && (
+            {horizontal && !imageOnly && (
               <span
                 key={`sel-${items.length}`}
                 className={`anim-rise flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-400/10 px-2.5 font-medium text-sky-200 ${m.control}`}
@@ -212,20 +208,21 @@ export function BarApp() {
               <button
                 key={a.id}
                 type="button"
-                title={a.label}
+                title={imageOnly ? "Image tools · " + describe(items) : a.label}
                 disabled={running !== null}
                 onClick={() => void run(a.id, items)}
                 style={{ animationDelay: `${i * 35}ms` }}
-                className={`anim-rise flex shrink-0 items-center gap-1.5 rounded-lg px-2 text-zinc-200 ring-1 ring-inset ring-white/[0.06] transition-colors ${
+                className={`glass-panel glass-hover glass-lift anim-rise flex shrink-0 items-center gap-1.5 rounded-lg px-2 text-zinc-200 ${
                   m.control
-                } ${running === a.id ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.09] hover:ring-white/[0.12]"} ${
+                } ${running === a.id ? "bg-(--glass-fill-hover)" : "hover:bg-(--glass-fill-hover)"} ${
                   running && running !== a.id ? "opacity-40" : ""
                 }`}
               >
                 <span className={`${m.icon} shrink-0 text-zinc-300`}>
                   {running === a.id ? <Spinner /> : a.icon}
                 </span>
-                {horizontal && m.labels && <span className="whitespace-nowrap">{a.label}</span>}
+                {horizontal && (m.labels || imageOnly) && <span className="tool-label whitespace-nowrap">{a.label}</span>}
+                {horizontal && imageOnly && <span className="tool-count rounded bg-(--glass-fill-hover) px-1.5 tabular-nums text-(--fluent-highlight)">{items.length}</span>}
               </button>
             ))}
           </>
@@ -235,19 +232,13 @@ export function BarApp() {
             rewriting={rewriting}
             horizontal={horizontal}
             size={layout.size}
-            onClick={() => void rewrite()}
+            onClick={(mode) => void rewrite(mode)}
           />
-        ) : (
-          horizontal &&
-          layout.size !== "small" && (
-            <span className="anim-fade truncate px-2 text-zinc-500">
-              {selection === null
-                ? "Select text to rewrite, or files in File Explorer for quick actions"
-                : "Select files or images for quick actions"}
-            </span>
-          )
-        )}
+        ) : null}
       </div>
+
+      <FocusButton horizontal={horizontal} control={m.control} showToast={showToast} />
+      <EventsButton horizontal={horizontal} labels={m.labels} control={m.control} />
 
       {/* ── Media ── */}
       {media && (
@@ -259,10 +250,161 @@ export function BarApp() {
         />
       )}
 
-      <Divider horizontal={horizontal} />
-      <IconButton title="Settings" className={m.control} onClick={() => void api.openPalette(true)}>
+      <IconButton title="Settings" className={m.control} onClick={() => void api.openPalette("settings")}>
         <GearIcon className={m.icon} />
       </IconButton>
+    </div>
+  );
+}
+
+function RecentClips({ edge, control, showToast }: {
+  edge: BarLayout["edge"];
+  control: string;
+  showToast: (tone: Toast["tone"], text: string) => void;
+}) {
+  const [clips, setClips] = useState<ClipSummary[]>([]);
+  const horizontal = edge === "bottom" || edge === "top";
+  const preview = useClipPreview(edge, clips);
+  const strip = useRef<HTMLDivElement>(null);
+  const before = useRef(new Map<string, DOMRect>());
+
+  // Measure before React reorders the keyed buttons. During a second copy,
+  // these are the current on-screen positions, including any unfinished slide.
+  const updateClips = useCallback((latest: ClipSummary[]) => {
+    const buttons = strip.current?.querySelectorAll<HTMLElement>("[data-clip-id]");
+    if (buttons && (buttons.length !== latest.length ||
+        latest.some((clip, i) => buttons[i]?.dataset.clipId !== String(clip.id)))) {
+      before.current.clear();
+      buttons.forEach(button => before.current.set(button.dataset.clipId!, button.getBoundingClientRect()));
+    }
+    setClips(latest);
+  }, []);
+
+  useLayoutEffect(() => {
+    const old = before.current;
+    if (!old.size || !strip.current) return;
+    const buttons = Array.from(strip.current.querySelectorAll<HTMLElement>("[data-clip-id]"));
+    for (const button of buttons) {
+      button.getAnimations().filter(a => a.id === "clip-slide").forEach(a => a.cancel());
+    }
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const positions = buttons.map(button => button.getBoundingClientRect());
+      buttons.forEach((button, i) => {
+        const previous = old.get(button.dataset.clipId!);
+        const options = { id: "clip-slide", duration: 380, easing: "cubic-bezier(.22,.85,.25,1)" };
+        if (!previous) {
+          button.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], options);
+          return;
+        }
+        const dx = previous.left - positions[i].left;
+        const dy = previous.top - positions[i].top;
+        if (Math.abs(dx) + Math.abs(dy) < 1) return;
+        const from = `translate(${dx}px, ${dy}px)`;
+        if (i === 0) {
+          // Keep the promoted clip legible as it passes over its neighbours.
+          const surface = getComputedStyle(button).getPropertyValue("--glass-tint-strong");
+          const lift = horizontal ? "0px, -3px" : "3px, 0px";
+          button.animate([
+            { transform: from, backgroundColor: surface, zIndex: 2 },
+            { transform: `translate(${dx * .45}px, ${dy * .45}px) translate(${lift})`, offset: .55, backgroundColor: surface, zIndex: 2 },
+            { transform: `translate(${dx * .12}px, ${dy * .12}px)`, backgroundColor: surface, zIndex: 2, offset: .88 },
+            { transform: "none", backgroundColor: getComputedStyle(button).backgroundColor, zIndex: 2 },
+          ], options);
+        } else {
+          button.animate([
+            { transform: from, opacity: 1 },
+            { opacity: .55, offset: .5 },
+            { transform: "none", opacity: 1 },
+          ], options);
+        }
+      });
+    }
+    old.clear();
+  }, [clips, horizontal]);
+  const [feedback, setFeedback] = useState<{ id: number; text: string }>();
+  const [flying, setFlying] = useState<number>();
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    let revision = 0;
+    let retry: number | undefined;
+    const refresh = async (attempt = 0) => {
+      const current = ++revision;
+      try {
+        const latest = await api.searchClips("", 3);
+        if (live && current === revision) updateClips(latest);
+      } catch {
+        // The bar can mount while Tauri is still opening the database.
+        if (live && current === revision && attempt < 4)
+          retry = window.setTimeout(() => void refresh(attempt + 1), 300);
+      }
+    };
+    const listener = events.onClipsChanged(() => void refresh());
+    void listener.then(() => { if (live) void refresh(); });
+    return () => {
+      live = false;
+      window.clearTimeout(timer.current);
+      window.clearTimeout(retry);
+      void listener.then((off) => off());
+    };
+  }, [updateClips]);
+
+  async function send(clip: ClipSummary, button: HTMLButtonElement, copyOnly: boolean) {
+    if (flying !== undefined) return;
+    const box = button.getBoundingClientRect();
+    const origin = [box.x + box.width / 2, box.y + box.height / 2].map(n => Math.round(n * devicePixelRatio));
+    setFlying(clip.id);
+    setFeedback(undefined);
+    window.clearTimeout(timer.current);
+    try {
+      let pasted = false;
+      if (copyOnly) await api.copyClip(clip.id);
+      else pasted = await invoke<boolean>("bar_paste", {
+        id: clip.id, origin,
+        label: clip.isSensitive ? "••••••" : clip.kind === "image" ? "Image" : clip.preview,
+        motion: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+      });
+      setFeedback({ id: clip.id, text: pasted ? "Pasted" : "Copied" });
+      if (clip.kind === "image" && !pasted && !copyOnly) {
+        showToast("ok", "Image copied. Click the input and press Ctrl+V.");
+      }
+      timer.current = window.setTimeout(() => setFeedback(undefined), 1100);
+    } catch (error) { showToast("error", errorMessage(error)); }
+    finally { setFlying(undefined); }
+  }
+
+  return (
+    <div ref={strip} role="group" aria-label="Recent clipboard items"
+      data-direction={horizontal ? "row" : "column"}
+      className={`clip-strip flex shrink-0 items-center ${horizontal ? "max-w-[36%]" : "flex-col"}`}>
+      <IconButton title="Clipboard history (Ctrl+Shift+V)" className={control} onClick={() => void api.openPalette()}>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+          <rect x="7" y="2" width="6" height="4" rx="1.5" />
+          <path d="M7 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M7 10h6m-6 4h4" />
+        </svg>
+      </IconButton>
+      {clips.map((clip, index) => {
+        const label = clip.isSensitive ? "Sensitive item" : clip.preview || "Image";
+        const done = feedback?.id === clip.id ? feedback.text : undefined;
+        return (
+          <button type="button" key={clip.id} data-clip-id={clip.id}
+            aria-description="Click to paste. Shift-click to copy."
+            onPointerEnter={e => { if (e.pointerType !== "touch") preview.open(clip, e.currentTarget); }}
+            onPointerLeave={preview.close} onPointerCancel={preview.close} onPointerDown={preview.close}
+            aria-label={`Paste item ${index + 1} · ${label}`} data-flying={flying === clip.id || undefined}
+            onMouseDown={e => e.preventDefault()}
+            onClick={e => void send(clip, e.currentTarget, e.shiftKey)}
+            className="recent-clip glass-hover flex min-w-0 items-center justify-center bg-(--glass-fill) hover:bg-(--glass-fill-hover)">
+            <span className="clip-mark pointer-events-none" data-confirmed={!!done}>
+              {clip.isSensitive ? <span aria-hidden>•••</span> : <ClipThumb clip={clip} size="sm" />}
+              <span className="clip-check" aria-hidden>✓</span>
+            </span>
+            {horizontal && <span className="truncate text-zinc-100">{label}</span>}
+            {done && <span className="sr-only" role="status">{done}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -279,9 +421,15 @@ function RewriteButton({
   rewriting: boolean;
   horizontal: boolean;
   size: BarSize;
-  onClick: () => void;
+  onClick: (mode: RewriteMode) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const m = METRICS[size];
+  const tools = [
+    { mode: "shorten", label: "Shorten", glyph: "Aa" },
+    { mode: "professional", label: "Professional", glyph: "T" },
+    { mode: "bullets", label: "Bullet points", glyph: "\u2637" },
+  ] as const;
   const tooLong = !rewriting && !!text?.tooLong;
   const words = text ? `${text.words} word${text.words === 1 ? "" : "s"}` : "";
   const title = rewriting
@@ -290,12 +438,13 @@ function RewriteButton({
       ? "Too much text: select at most 6,000 characters"
       : `Rewrite with AI: fixes spelling and grammar and improves clarity (${words})`;
   return (
+    <>
     <button
       type="button"
       title={title}
       disabled={tooLong}
-      onClick={onClick}
-      className={`anim-rise group relative flex shrink-0 items-center gap-1.5 overflow-hidden rounded-lg px-2.5 font-medium text-violet-100 ring-1 ring-inset transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${
+      onClick={() => { setExpanded(false); onClick("polish"); }}
+      className={`glass-hover glass-lift anim-rise group relative flex shrink-0 items-center gap-1.5 overflow-hidden rounded-lg px-2.5 font-medium text-violet-100 shadow-[inset_0_1px_0_var(--glass-rim-hi)] ring-1 ring-inset disabled:opacity-40 ${
         m.control
       } ${
         rewriting
@@ -303,6 +452,7 @@ function RewriteButton({
           : "bg-gradient-to-r from-violet-500/20 to-sky-500/15 ring-violet-400/30 hover:from-violet-500/30 hover:to-sky-500/25 hover:ring-violet-300/50"
       }`}
     >
+      {rewriting && <span aria-hidden className="rw-bar-glow" />}
       {/* A light glint crosses the button on hover. */}
       <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent opacity-0 transition-all duration-500 group-hover:left-[120%] group-hover:opacity-100" />
       <span className={`${m.icon} shrink-0 text-violet-300`}>{rewriting ? <Spinner /> : <SparklesIcon className="h-full w-full" />}</span>
@@ -314,12 +464,33 @@ function RewriteButton({
         </>
       )}
     </button>
+    {!rewriting && !tooLong && (
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label="More writing tools"
+        title="More writing tools"
+        onClick={() => setExpanded(!expanded)}
+        className={`glass-hover glass-lift aspect-square shrink-0 rounded-lg text-zinc-200 hover:bg-(--glass-fill-hover) ${m.control}`}
+      >
+        {expanded ? "\u00d7" : "\u22ef"}
+      </button>
+    )}
+    {expanded && !rewriting && !tooLong && tools.map(({ mode, label, glyph }) => (
+      <button
+        type="button"
+        key={mode}
+        title={label + " - replace selected text using AI"}
+        aria-label={label}
+        onClick={() => { setExpanded(false); onClick(mode); }}
+        className={`glass-hover glass-panel anim-rise shrink-0 rounded-lg text-zinc-100 ${m.control} ${horizontal && m.labels ? "px-2" : "aspect-square"}`}
+      >
+        {horizontal && m.labels ? label : glyph}
+      </button>
+    ))}
+    </>
   );
 }
-
-const EXPANDED_KEY = "devclip.bar.mediaExpanded";
-/** Seek-bar track width per bar size when the player is expanded. */
-const SEEK_WIDTH: Record<BarSize, string> = { small: "w-44", medium: "w-72", large: "w-96" };
 
 function MediaControls({
   media,
@@ -333,96 +504,48 @@ function MediaControls({
   onError: (text: string) => void;
 }) {
   const m = METRICS[size];
-  const [expandedPref, setExpandedPref] = useState(() => localStorage.getItem(EXPANDED_KEY) === "1");
-  // Vertical bars are too narrow for the full player.
-  const expanded = horizontal && expandedPref;
-  const [position, setPosition] = usePlaybackPosition(media, expanded);
-  const send = (command: MediaCommand) => void api.mediaControl(command);
-  const pip = () => void api.mediaPip().catch((err) => onError(errorMessage(err)));
-  const label = [media.title, media.artist].filter(Boolean).join(" — ");
-
-  const toggleExpanded = () => {
-    setExpandedPref((v) => {
-      localStorage.setItem(EXPANDED_KEY, v ? "0" : "1");
-      return !v;
-    });
-  };
-
-  const seek = (ms: number) => {
-    setPosition(ms);
-    send({ seek: Math.round(ms) });
+  const title = media.title || media.app;
+  const label = [title, media.artist, media.app !== title && media.app].filter(Boolean).join(" · ");
+  const timeline = media.positionMs !== null && !!media.durationMs;
+  const send = async (command: MediaCommand) => {
+    try { await api.mediaControl(command); }
+    catch (error) { onError(errorMessage(error)); }
   };
 
   return (
-    <div
-      className={`anim-rise flex shrink-0 items-center gap-1 rounded-lg bg-white/[0.03] p-0.5 ring-1 ring-inset ring-white/[0.05] ${
-        horizontal ? "flex-row pr-1" : "flex-col"
-      }`}
-      title={`${label}\n${media.app}`}
-    >
-      {media.thumb ? (
-        <img src={media.thumb} alt="" draggable={false} className={`${m.art} shrink-0 rounded-md object-cover`} />
-      ) : (
-        <span className={`${m.art} flex shrink-0 items-center justify-center rounded-md bg-white/[0.06] text-zinc-400`}>
-          <NoteIcon className="h-3.5 w-3.5" />
-        </span>
-      )}
-      {horizontal && m.labels && (
-        <span className={`flex min-w-0 flex-col px-1.5 leading-tight ${expanded ? "max-w-[220px]" : "max-w-[190px]"}`}>
-          <span className="truncate font-medium text-zinc-100">{media.title || media.app}</span>
-          {(media.artist || media.title) && (
-            <span className="truncate text-[0.85em] text-zinc-500">{media.artist || media.app}</span>
-          )}
-        </span>
-      )}
-
+    <div role="group" aria-label={"Now playing · " + label}
+      className={`media-panel anim-rise flex shrink-0 items-center ${horizontal ? "flex-row" : "flex-col"}`}>
+      <span className={`media-art ${m.art}`} title={label}>
+        {media.thumb ? (
+          <img key={title} src={media.thumb} alt="" draggable={false} className="anim-fade size-full object-cover" />
+        ) : <NoteIcon className="size-3.5" />}
+      </span>
       {horizontal && (
-        <IconButton title="Previous" className={m.control} disabled={!media.canPrevious} onClick={() => send("previous")}>
+        <div className="media-caption" title={label}>
+          {timeline ? (
+            <Timeline key={JSON.stringify([media.app, title, media.artist, media.durationMs])}
+              media={media} onError={onError} />
+          ) : (
+            <span className="media-title truncate">{title}
+              {media.artist && <span className="font-normal text-zinc-300"> · {media.artist}</span>}
+            </span>
+          )}
+        </div>
+      )}
+      {media.canPrevious && (
+        <IconButton title="Previous track" className={m.control} onClick={() => void send("previous")}>
           <PrevIcon className={m.icon} />
         </IconButton>
       )}
-      <IconButton
-        title={media.playing ? "Pause" : "Play"}
-        className={`${m.control} ${expanded ? "!rounded-full bg-zinc-100 !text-zinc-900 hover:!bg-white" : ""}`}
-        disabled={!media.canPlayPause}
-        onClick={() => send("play_pause")}
-      >
-        {media.playing ? <PauseIcon className={m.icon} /> : <PlayIcon className={m.icon} />}
+      <IconButton title={media.playing ? "Pause" : "Play"} className={`media-play ${m.control}`}
+        disabled={!media.canPlayPause} onClick={() => void send("play_pause")}>
+        <span key={String(media.playing)} className={`anim-pop ${m.icon}`}>
+          {media.playing ? <PauseIcon className="size-full" /> : <PlayIcon className="size-full" />}
+        </span>
       </IconButton>
-      {horizontal && (
-        <IconButton title="Next" className={m.control} disabled={!media.canNext} onClick={() => send("next")}>
+      {media.canNext && (
+        <IconButton title="Next track" className={m.control} onClick={() => void send("next")}>
           <NextIcon className={m.icon} />
-        </IconButton>
-      )}
-
-      {expanded && (
-        <SeekBar
-          position={position}
-          duration={media.durationMs}
-          disabled={!media.canSeek}
-          onSeek={seek}
-          className={`${m.control} anim-rise`}
-          trackWidth={SEEK_WIDTH[size]}
-        />
-      )}
-
-      {expanded && media.canPip && (
-        <IconButton
-          title="Picture-in-picture"
-          className={m.control}
-          onClick={pip}
-        >
-          <PipIcon className={m.icon} />
-        </IconButton>
-      )}
-
-      {horizontal && (
-        <IconButton
-          title={expanded ? "Fewer controls" : "More controls"}
-          className={`${m.control} text-zinc-500`}
-          onClick={toggleExpanded}
-        >
-          {expanded ? <CollapseIcon className="h-3.5 w-3.5" /> : <ExpandIcon className="h-3.5 w-3.5" />}
         </IconButton>
       )}
     </div>
@@ -434,7 +557,7 @@ function MediaControls({
  * re-sends it after a seek or when it drifts. The setter moves it at once
  * (for seeks) until the next state arrives.
  */
-function usePlaybackPosition(media: MediaState, active: boolean): [number, (ms: number) => void] {
+function usePlaybackPosition(media: MediaState): [number, (ms: number) => void] {
   const base = useRef<{ media: MediaState; pos: number; at: number } | null>(null);
   if (base.current?.media !== media) {
     base.current = { media, pos: media.positionMs ?? 0, at: performance.now() };
@@ -443,13 +566,13 @@ function usePlaybackPosition(media: MediaState, active: boolean): [number, (ms: 
   const playing = media.playing && media.positionMs !== null;
 
   useEffect(() => {
-    if (!active || !playing) return;
+    if (!playing) return;
     const id = window.setInterval(() => rerender((n) => n + 1), 250);
     return () => window.clearInterval(id);
-  }, [active, playing]);
+  }, [playing]);
 
   const { pos, at } = base.current;
-  const now = pos + (playing ? performance.now() - at : 0);
+  const now = pos + (playing ? (performance.now() - at) * media.rateMilli / 1000 : 0);
   const position = Math.max(0, Math.min(now, media.durationMs ?? now));
   const set = (ms: number) => {
     base.current = { media, pos: ms, at: performance.now() };
@@ -466,75 +589,77 @@ function formatTime(ms: number): string {
   return h > 0 ? `${h}:${String(min).padStart(2, "0")}:${sec}` : `${min}:${sec}`;
 }
 
-function SeekBar({
-  position,
-  duration,
-  disabled,
-  onSeek,
-  className,
-  trackWidth,
-}: {
-  position: number;
-  duration: number | null;
-  disabled: boolean;
-  onSeek: (ms: number) => void;
-  className: string;
-  trackWidth: string;
-}) {
-  const track = useRef<HTMLDivElement>(null);
+function Timeline({ media, onError }: { media: MediaState; onError: (text: string) => void }) {
+  const duration = media.durationMs!;
+  const [position, setPosition] = usePlaybackPosition(media);
   const [drag, setDrag] = useState<number | null>(null);
-  const known = duration !== null && duration > 0;
-  const interactive = known && !disabled;
+  const [hover, setHover] = useState<number | null>(null);
   const shown = drag ?? position;
-  const pct = known ? Math.min(100, (shown / duration) * 100) : 0;
+  const preview = drag ?? hover;
+  const ratio = (ms: number) => Math.max(0, Math.min(1, ms / duration));
+  const request = useRef(0);
 
-  const at = (clientX: number) => {
-    const r = track.current!.getBoundingClientRect();
-    const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-    return f * (duration ?? 0);
-  };
+  async function seek(ms: number) {
+    const seq = ++request.current;
+    const before = performance.now();
+    setPosition(ms);
+    try { await api.mediaControl({ seek: Math.round(ms) }); }
+    catch (error) {
+      if (seq !== request.current) return;
+      setPosition(position + (media.playing ? (performance.now() - before) * media.rateMilli / 1000 : 0));
+      onError(errorMessage(error));
+    }
+  }
 
   return (
-    <div className={`flex shrink-0 items-center gap-2 px-1.5 tabular-nums ${className}`}>
-      <span className="w-[3.2em] text-right text-[0.85em] text-zinc-400">{known ? formatTime(shown) : "–:––"}</span>
-      <div
-        ref={track}
-        title={interactive ? undefined : known ? "This player doesn't support seeking" : "No timeline"}
-        onPointerDown={(e) => {
-          if (!interactive || e.button !== 0) return;
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          setDrag(at(e.clientX));
-        }}
-        onPointerMove={(e) => drag !== null && setDrag(at(e.clientX))}
-        onPointerUp={() => {
-          if (drag === null) return;
-          onSeek(drag);
-          setDrag(null);
-        }}
-        onPointerCancel={() => setDrag(null)}
-        className={`group relative flex h-full ${trackWidth} items-center ${interactive ? "cursor-pointer" : "opacity-50"}`}
-      >
-        <div
-          className={`relative h-1 w-full overflow-hidden rounded-full bg-white/[0.1] transition-[height] duration-100 ${
-            interactive ? "group-hover:h-1.5" : ""
-          } ${drag !== null ? "h-1.5" : ""}`}
-        >
-          <div
-            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-violet-400 to-sky-400"
-            style={{ width: `${pct}%` }}
-          />
+    <div className="media-timeline" data-dragging={drag !== null}>
+      <div className="media-title truncate">
+        {preview === null ? <>
+          {media.title || media.app}
+          {media.artist && <span className="font-normal text-zinc-300"> · {media.artist}</span>}
+        </> : (
+          <span className="media-times tabular-nums">
+            <span>{formatTime(preview)}</span><span>{formatTime(duration)}</span>
+          </span>
+        )}
+      </div>
+      <div className="media-track" onPointerLeave={() => setHover(null)}
+        onPointerMove={e => {
+          const box = e.currentTarget.getBoundingClientRect();
+          const time = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * duration;
+          setHover(media.canSeek ? time : position);
+        }}>
+        <div className="media-rail">
+          <span className="media-fill" style={{ transform: `scaleX(${ratio(shown)})` }} />
+          {media.canSeek && preview !== null && <span className="media-dot" style={{ left: ratio(preview) * 100 + "%" }} />}
         </div>
-        {interactive && (
-          <span
-            className={`pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_3px_rgba(167,139,250,0.25)] transition-opacity duration-100 ${
-              drag !== null ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-            }`}
-            style={{ left: `${pct}%` }}
+        {media.canSeek && (
+          <input type="range" aria-label="Seek" min={0} max={duration} step={1}
+            value={Math.round(shown)} aria-valuetext={formatTime(shown) + " of " + formatTime(duration)}
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag(position);
+            }}
+            onChange={e => {
+              const ms = e.currentTarget.valueAsNumber;
+              if (drag === null) void seek(ms);
+              else setDrag(ms);
+            }}
+            onPointerUp={e => {
+              if (drag !== null) void seek(e.currentTarget.valueAsNumber);
+              setDrag(null);
+            }}
+            onLostPointerCapture={() => setDrag(null)}
+            onPointerCancel={() => { setDrag(null); setHover(null); }}
+            onKeyDown={e => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              void seek(Math.min(duration, Math.max(0, position + (e.key === "ArrowRight" ? 5000 : -5000))));
+            }}
           />
         )}
       </div>
-      <span className="w-[3.2em] text-[0.85em] text-zinc-500">{known ? formatTime(duration) : "–:––"}</span>
     </div>
   );
 }
@@ -556,24 +681,13 @@ function IconButton({
     <button
       type="button"
       title={title}
+      aria-label={title}
       onClick={onClick}
       disabled={disabled}
-      className={`flex aspect-square shrink-0 items-center justify-center rounded-md text-zinc-300 transition-all duration-100 hover:bg-white/[0.08] hover:text-zinc-50 active:scale-90 active:bg-white/[0.04] disabled:opacity-30 disabled:hover:bg-transparent ${className}`}
+      className={`glass-hover glass-lift flex aspect-square shrink-0 items-center justify-center rounded-lg text-zinc-300 [--spot-size:80px] hover:bg-(--glass-fill-hover) hover:text-zinc-50 active:bg-(--glass-fill-press) disabled:opacity-30 disabled:hover:bg-transparent ${className}`}
     >
       {children}
     </button>
-  );
-}
-
-function Divider({ horizontal }: { horizontal: boolean }) {
-  return (
-    <span
-      className={
-        horizontal
-          ? "h-1/2 w-px shrink-0 bg-gradient-to-b from-transparent via-white/15 to-transparent"
-          : "h-px w-1/2 shrink-0 bg-gradient-to-r from-transparent via-white/15 to-transparent"
-      }
-    />
   );
 }
 
@@ -581,7 +695,7 @@ function Spinner() {
   return (
     <svg viewBox="0 0 16 16" className="h-full w-full animate-spin" fill="none" aria-hidden>
       <circle cx="8" cy="8" r="6" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
-      <path d="M14 8a6 6 0 0 0-6-6" stroke="#4cc2ff" strokeWidth="2" strokeLinecap="round" />
+      <path d="M14 8a6 6 0 0 0-6-6" className="stroke-accent" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -628,20 +742,13 @@ const solid = (d: string) =>
     );
   };
 
-const ClipboardIcon = line(
+const ImageIcon = line(
   <>
-    <rect x="3" y="2.5" width="10" height="12" rx="2" />
-    <path d="M6 2.5h4v2H6zM5.5 8h5M5.5 10.5h3.5" />
+    <rect x="1.5" y="2" width="13" height="12" rx="2" />
+    <circle cx="5.5" cy="6" r="1.2" />
+    <path d="m2 12 3-3 2 2 4-4 3.5 3.5" />
   </>,
 );
-const ConvertIcon = line(<path d="M3 5.5h8.5L9.5 3.5M13 10.5H4.5l2 2" />);
-const PdfIcon = line(
-  <>
-    <path d="M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5z" />
-    <path d="M9.5 1.5v4h4M5 9h1.2a1 1 0 0 1 0 2H5V8M9 8v3" />
-  </>,
-);
-const ResizeIcon = line(<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />);
 const ZipIcon = line(
   <>
     <rect x="2.5" y="1.5" width="11" height="13" rx="1.5" />
@@ -672,12 +779,4 @@ function SparklesIcon({ className }: IconProps) {
   );
 }
 
-const PipIcon = line(
-  <>
-    <path d="M14.5 7.5V4A1.5 1.5 0 0 0 13 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h4" />
-    <rect x="9" y="9.5" width="5.5" height="4" rx="1" fill="currentColor" stroke="none" />
-  </>,
-);
-const ExpandIcon = line(<path d="M6 4 10 8l-4 4" />);
-const CollapseIcon = line(<path d="M10 4 6 8l4 4" />);
 const NextIcon = solid("M11.4 2.5H13v11h-1.6zM2.5 3.3v9.4a.7.7 0 0 0 1.1.6l6.8-4.7a.7.7 0 0 0 0-1.2L3.6 2.7a.7.7 0 0 0-1.1.6z");

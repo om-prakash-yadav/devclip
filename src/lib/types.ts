@@ -5,26 +5,27 @@ export type ContentType =
   | "url"
   | "error_log"
   | "color"
+  | "email"
+  | "phone"
+  | "path"
+  | "markdown"
+  | "command"
   | "plain_text"
   | "image"
   | "files";
 
+export interface ClipFilters {
+  types: ContentType[];
+  pinned: boolean;
+  sensitive: boolean;
+  days: 0 | 1 | 7 | 30;
+}
+
+/** Windows app colour mode. */
+export type Theme = "light" | "dark";
+
 /** What a clip holds. */
 export type ClipKind = "text" | "image" | "files";
-
-/** How a search result matched: FTS5 keywords, local embeddings, or both. */
-export type MatchKind = "keyword" | "semantic" | "both";
-
-export type ModelState = "not_loaded" | "downloading" | "loading" | "ready" | "failed";
-
-export interface IndexStatus {
-  modelState: ModelState;
-  /** Model files are on disk, so semantic search works offline. */
-  modelCached: boolean;
-  indexed: number;
-  total: number;
-  error: string | null;
-}
 
 export interface ClipSummary {
   id: number;
@@ -35,8 +36,6 @@ export interface ClipSummary {
   /** Unix epoch milliseconds. */
   createdAt: number;
   charCount: number;
-  /** Null when listing recent history (no query). */
-  matchKind: MatchKind | null;
   pinned: boolean;
   kind: ClipKind;
   /** PNG data URL preview, image clips only. */
@@ -110,8 +109,7 @@ export interface MediaState {
   positionMs: number | null;
   durationMs: number | null;
   canSeek: boolean;
-  /** Playing in a browser whose video can be popped out into picture-in-picture. */
-  canPip: boolean;
+  rateMilli: number;
 }
 
 export interface BarContext {
@@ -128,6 +126,7 @@ export interface TextSelectionInfo {
   tooLong: boolean;
 }
 
+export type RewriteMode = "polish" | "shorten" | "professional" | "bullets";
 export type RewriteOutcome = "rewritten" | "unchanged" | "cancelled";
 
 /** Events for the rewrite overlay window. Rects are [x, y, w, h] in physical px. */
@@ -139,7 +138,8 @@ export type RewriteOverlayEvent =
   | { kind: "error"; id: number; message: string }
   | { kind: "cancelled"; id: number };
 
-export type FileAction = "to_png" | "to_jpg" | "to_pdf" | "resize_half" | "zip";
+export type FileAction = "to_pdf" | "zip" | { export: { format: string; percent: number } };
+export type PaletteView = "clipboard" | "settings" | "events" | "focus" | { images: string[] };
 export type MediaCommand =
   | "play_pause"
   | "next"
@@ -154,7 +154,8 @@ export interface ActionOutcome {
 
 // ───────────── AI ─────────────
 
-export type AiAction = "explain_error" | "json_to_typescript" | "json_to_zod" | "format_sql" | "diff" | "custom";
+export type AiAction = "summarize" | "draft_reply" | "tasks" | "translate" | "excel"
+  | "explain_error" | "json_to_typescript" | "json_to_zod" | "format_sql" | "diff" | "custom";
 
 export type Provider = "groq" | "openai" | "anthropic" | "gemini" | "openrouter";
 

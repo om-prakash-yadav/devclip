@@ -34,6 +34,7 @@ export function highlight(code: string, type: ContentType): Highlighted | null {
       return { html: hljs.highlight(code, { language: "json", ignoreIllegals: true }).value, language: "json" };
     case "sql":
       return { html: hljs.highlight(code, { language: "sql", ignoreIllegals: true }).value, language: "sql" };
+    case "command":
     case "code": {
       const result = hljs.highlightAuto(code, CODE_LANGUAGES);
       return { html: result.value, language: result.language };

@@ -1,6 +1,6 @@
 [package]
 name = "devclip"
-version = "0.1.0"
+version = "0.2.0"
 description = "DevClip — local-first AI engineering clipboard"
 edition = "2021"
 rust-version = "1.80"
@@ -28,33 +28,40 @@ hex = "0.4"
 regex = "1"
 thiserror = "2"
 log = "0.4"
-# Local embeddings. `image-models` (on by default) is not needed.
-fastembed = { version = "6.1", default-features = false, features = ["ort-download-binaries-native-tls", "hf-hub-native-tls"] }
 # OS-native secret storage. Platform features are required: without them v3
 # silently falls back to an in-memory mock store.
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
-reqwest = { version = "0.13", features = ["json", "stream"] }
+reqwest = { version = "0.13", features = ["json", "stream", "form"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+rand = "0.8"
+open = "5"
+rfd = "0.15"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1", features = ["sync", "macros", "time"] }
+tokio = { version = "1", features = ["sync", "macros", "time", "net", "io-util"] }
 raw-window-handle = "0.6"
 png = "0.18"
 base64 = "0.22"
-image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff", "ico", "avif", "tga", "qoi", "pnm", "ff", "hdr", "exr"] }
 zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 # AppBar docking, clipboard sequence numbers / exclusion formats, fullscreen
-# detection, File Explorer selection (Shell COM) and media controls (WinRT).
+# detection, File Explorer selection (Shell COM), media controls (WinRT) and
+# the taskbar light/dark setting (registry) and the glass backdrop (DWM).
 windows = { version = "0.62", features = [
     "Foundation",
     "Media_Control",
     "Storage_Streams",
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_System_Com",
     "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
+    "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Accessibility",

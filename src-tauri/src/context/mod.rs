@@ -6,7 +6,6 @@ pub mod explorer;
 pub mod file_actions;
 pub mod media;
 mod pdf;
-pub mod pip;
 pub mod rewrite;
 pub mod text_selection;
 
@@ -36,7 +35,8 @@ static SELECTION: Mutex<Option<Vec<SelectedItem>>> = Mutex::new(None);
 static MEDIA: Mutex<Option<MediaState>> = Mutex::new(None);
 /// The editable text selected in the foreground app.
 static TEXT: Mutex<Option<Selection>> = Mutex::new(None);
-static MEDIA_TX: OnceLock<Mutex<Sender<MediaCommand>>> = OnceLock::new();
+type MediaRequest = (MediaCommand, tokio::sync::oneshot::Sender<Result<(), String>>);
+static MEDIA_TX: OnceLock<Mutex<Sender<MediaRequest>>> = OnceLock::new();
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -63,20 +63,15 @@ pub fn text_selection() -> Option<Selection> {
     lock(&TEXT).clone()
 }
 
-pub fn media_command(command: MediaCommand) {
-    if let Some(tx) = MEDIA_TX.get() {
-        if lock(tx).send(command).is_err() {
-            log::warn!("media thread is not running");
-        }
-    }
-}
-
-/// Pop the playing browser video out into picture-in-picture.
-pub fn open_pip() -> Result<(), String> {
-    let Some(media) = lock(&MEDIA).clone() else {
-        return Err("Nothing is playing".into());
-    };
-    pip::open(&media.app, &media.title)
+pub async fn media_command(command: MediaCommand) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let unavailable = "Media controls are unavailable.";
+    lock(MEDIA_TX.get().ok_or(unavailable)?)
+        .send((command, tx))
+        .map_err(|_| unavailable)?;
+    tokio::time::timeout(Duration::from_secs(4), rx)
+        .await.map_err(|_| "The player did not respond.")?
+        .map_err(|_| unavailable)?
 }
 
 pub fn spawn(app: AppHandle) {
@@ -135,10 +130,10 @@ pub fn spawn(app: AppHandle) {
         let mut sent_at = Instant::now();
         loop {
             match rx.recv_timeout(MEDIA_POLL) {
-                Ok(command) => {
-                    media.command(command);
-                    // Give the player a moment to update its state.
-                    thread::sleep(Duration::from_millis(250));
+                Ok((command, reply)) => {
+                    if reply.is_closed() { continue; }
+                    let _ = reply.send(media.command(command));
+                    thread::sleep(Duration::from_millis(90));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,

@@ -105,119 +105,42 @@ pub fn prune(conn: &Connection, max: u32) -> rusqlite::Result<Vec<i64>> {
     ids.collect()
 }
 
-/// Number of clips semantic search can index (text only; images and file
-/// lists have no text to embed).
-pub fn count_indexable(conn: &Connection) -> rusqlite::Result<i64> {
-    conn.query_row("SELECT COUNT(*) FROM clips WHERE kind = 'text'", [], |row| row.get(0))
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SearchFilters {
+    pub types: Vec<String>,
+    pub pinned: bool,
+    pub sensitive: bool,
+    pub since: Option<i64>,
 }
 
-/// Load list rows for specific ids (order is not preserved; callers re-sort).
-pub fn rows_by_ids(conn: &Connection, ids: &[i64], head_chars: u32) -> rusqlite::Result<Vec<ClipRow>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    // ?1 is unused (ROW_COLUMNS reads the head length from ?2); ids start at ?3.
-    let placeholders = (0..ids.len()).map(|i| format!("?{}", i + 3)).collect::<Vec<_>>().join(",");
-    let sql = format!("SELECT {ROW_COLUMNS} FROM clips c WHERE c.id IN ({placeholders})");
-    let mut stmt = conn.prepare(&sql)?;
-    let params = [rusqlite::types::Value::Null, rusqlite::types::Value::from(i64::from(head_chars))]
-        .into_iter()
-        .chain(ids.iter().map(|&id| rusqlite::types::Value::from(id)));
-    let rows = stmt.query_map(rusqlite::params_from_iter(params), map_row)?;
-    rows.collect()
+pub enum Search<'a> {
+    Recent,
+    Ranked(&'a str),
+    Substring(&'a str),
 }
 
-/// A clip that still needs an embedding from `model`.
-#[derive(Debug, Clone)]
-pub struct PendingEmbedding {
-    pub id: i64,
-    pub content: String,
-    pub is_sensitive: bool,
-}
-
-/// Clips with no embedding, or one from a different model; newest first.
-pub fn pending_embeddings(conn: &Connection, model: &str, limit: u32) -> rusqlite::Result<Vec<PendingEmbedding>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT id, content, is_sensitive FROM clips
-         WHERE kind = 'text' AND (embedding IS NULL OR embedding_model IS NOT ?1)
-         ORDER BY created_at DESC LIMIT ?2",
-    )?;
-    let rows = stmt.query_map(params![model, limit], |row| {
-        Ok(PendingEmbedding { id: row.get(0)?, content: row.get(1)?, is_sensitive: row.get(2)? })
-    })?;
-    rows.collect()
-}
-
-/// Fetch one clip for embedding unless it already has a current embedding.
-pub fn pending_embedding(conn: &Connection, id: i64, model: &str) -> rusqlite::Result<Option<PendingEmbedding>> {
-    conn.query_row(
-        "SELECT id, content, is_sensitive FROM clips
-         WHERE id = ?1 AND kind = 'text' AND (embedding IS NULL OR embedding_model IS NOT ?2)",
-        params![id, model],
-        |row| Ok(PendingEmbedding { id: row.get(0)?, content: row.get(1)?, is_sensitive: row.get(2)? }),
-    )
-    .optional()
-}
-
-pub fn set_embedding(conn: &Connection, id: i64, blob: &[u8], model: &str) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE clips SET embedding = ?2, embedding_model = ?3 WHERE id = ?1",
-        params![id, blob, model],
-    )?;
-    Ok(())
-}
-
-/// All stored embeddings produced by `model`.
-pub fn embeddings(conn: &Connection, model: &str) -> rusqlite::Result<Vec<(i64, Vec<u8>)>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, embedding FROM clips WHERE embedding IS NOT NULL AND embedding_model = ?1",
-    )?;
-    let rows = stmt.query_map(params![model], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    rows.collect()
-}
-
-pub fn recent(conn: &Connection, limit: u32, head_chars: u32) -> rusqlite::Result<Vec<ClipRow>> {
-    let sql = format!("SELECT {ROW_COLUMNS} FROM clips c ORDER BY c.created_at DESC LIMIT ?1");
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![limit, head_chars], map_row)?;
-    rows.collect()
-}
-
-/// Keyword search ranked by BM25. `fts_query` must come from [`build_fts_query`].
-pub fn search_fts(
-    conn: &Connection,
-    fts_query: &str,
-    limit: u32,
-    head_chars: u32,
-) -> rusqlite::Result<Vec<ClipRow>> {
+/// Apply filters before ranking and limiting, including for punctuation searches.
+pub fn search(conn: &Connection, mode: Search<'_>, limit: u32, head_chars: u32, filters: &SearchFilters) -> rusqlite::Result<Vec<ClipRow>> {
+    let (source, condition, order, term) = match mode {
+        Search::Recent => ("clips c", "?3 IS NULL", "", None),
+        Search::Ranked(query) => ("clips_fts JOIN clips c ON c.id = clips_fts.rowid",
+            "clips_fts MATCH ?3", "clips_fts.rank,", Some(query.to_owned())),
+        Search::Substring(needle) => ("clips c", "c.content LIKE '%' || ?3 || '%' ESCAPE '\\'", "",
+            Some(needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))),
+    };
+    let types = (!filters.types.is_empty()).then(|| serde_json::json!(filters.types).to_string());
     let sql = format!(
-        "SELECT {ROW_COLUMNS}
-         FROM clips_fts JOIN clips c ON c.id = clips_fts.rowid
-         WHERE clips_fts MATCH ?3
-         ORDER BY clips_fts.rank, c.created_at DESC
-         LIMIT ?1"
+        "SELECT {ROW_COLUMNS} FROM {source}
+         WHERE {condition}
+           AND (?4 IS NULL OR c.content_type IN (SELECT value FROM json_each(?4)))
+           AND (NOT ?5 OR c.pinned = 1)
+           AND (NOT ?6 OR c.is_sensitive = 1)
+           AND (?7 IS NULL OR c.created_at >= ?7)
+         ORDER BY {order} c.created_at DESC, c.id DESC LIMIT ?1"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![limit, head_chars, fts_query], map_row)?;
-    rows.collect()
-}
-
-/// Substring fallback for queries FTS cannot express (symbols, mid-word fragments).
-pub fn search_like(
-    conn: &Connection,
-    needle: &str,
-    limit: u32,
-    head_chars: u32,
-) -> rusqlite::Result<Vec<ClipRow>> {
-    let escaped = needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-    let sql = format!(
-        "SELECT {ROW_COLUMNS} FROM clips c
-         WHERE c.content LIKE '%' || ?3 || '%' ESCAPE '\\'
-         ORDER BY c.created_at DESC
-         LIMIT ?1"
-    );
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![limit, head_chars, escaped], map_row)?;
+    let rows = stmt.query_map(params![limit, head_chars, term, types, filters.pinned, filters.sensitive, filters.since], map_row)?;
     rows.collect()
 }
 
@@ -296,6 +219,22 @@ mod tests {
     }
 
     #[test]
+    fn filters_apply_before_limit_and_across_search_modes() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        let id = insert(&conn, "needle abc:8080", 20);
+        conn.execute("UPDATE clips SET content_type='url', pinned=1, is_sensitive=1 WHERE id=?1", [id]).unwrap();
+        insert(&conn, "needle xyz:8080", 30);
+        let mut filters = SearchFilters { types: vec!["url".into(), "email".into()], pinned: true, sensitive: true, since: Some(20) };
+        for mode in [Search::Recent, Search::Ranked("needle"), Search::Substring(":8080")] {
+            let rows = search(&conn, mode, 1, 100, &filters).unwrap();
+            assert_eq!(rows[0].id, id);
+        }
+        filters.since = Some(21);
+        assert!(search(&conn, Search::Recent, 1, 100, &filters).unwrap().is_empty());
+    }
+
+    #[test]
     fn fts_query_is_sanitized() {
         assert_eq!(build_fts_query("docker port"), Some("\"docker\"* \"port\"*".into()));
         assert_eq!(build_fts_query("0.0.0.0:8080"), Some("\"0\"* \"0\"* \"0\"* \"0\"* \"8080\"*".into()));
@@ -311,7 +250,7 @@ mod tests {
         insert(&conn, "second", 2);
         let again = insert(&conn, "first", 3);
         assert_eq!(a, again);
-        let rows = recent(&conn, 10, 100).expect("recent");
+        let rows = search(&conn, Search::Recent, 10, 100, &SearchFilters::default()).expect("recent");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].head, "first");
     }
@@ -324,43 +263,15 @@ mod tests {
         insert(&conn, "SELECT * FROM users", 2);
 
         let q = build_fts_query("port alloc").expect("query");
-        let hits = search_fts(&conn, &q, 10, 100).expect("fts");
+        let hits = search(&conn, Search::Ranked(&q), 10, 100, &SearchFilters::default()).expect("fts");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, id);
 
-        let hits = search_like(&conn, ":8080", 10, 100).expect("like");
+        let hits = search(&conn, Search::Substring(":8080"), 10, 100, &SearchFilters::default()).expect("like");
         assert_eq!(hits.len(), 1);
 
         assert!(delete(&conn, id).expect("delete"));
-        assert!(search_fts(&conn, &q, 10, 100).expect("fts").is_empty());
-    }
-
-    #[test]
-    fn embedding_bookkeeping() {
-        let db = Db::open_in_memory().expect("db");
-        let conn = db.conn();
-        let a = insert(&conn, "alpha", 1);
-        let b = insert(&conn, "beta", 2);
-        assert_eq!(pending_embeddings(&conn, "m1", 10).expect("pending").len(), 2);
-
-        set_embedding(&conn, a, &[1, 2, 3, 4], "m1").expect("set");
-        let pending = pending_embeddings(&conn, "m1", 10).expect("pending");
-        assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), [b]);
-        assert!(pending_embedding(&conn, a, "m1").expect("one").is_none());
-        // A different model makes the old vector stale.
-        assert!(pending_embedding(&conn, a, "m2").expect("one").is_some());
-        assert_eq!(embeddings(&conn, "m1").expect("all"), vec![(a, vec![1, 2, 3, 4])]);
-
-        let rows = rows_by_ids(&conn, &[a, b, 999], 3).expect("rows");
-        assert_eq!(rows.len(), 2);
-        assert!(rows.iter().any(|r| r.head == "alp"));
-        assert_eq!(count_indexable(&conn).expect("count"), 2);
-
-        // Images have nothing to embed: never pending, never counted.
-        let image = NewClip { kind: KIND_IMAGE, data: Some(&[1, 2, 3]), ..NewClip::text("Image 1×1", "img-hash", "image", false, 3) };
-        upsert_clip(&conn, &image).expect("image");
-        assert_eq!(count_indexable(&conn).expect("count"), 2);
-        assert_eq!(pending_embeddings(&conn, "m1", 10).expect("pending").len(), 1);
+        assert!(search(&conn, Search::Ranked(&q), 10, 100, &SearchFilters::default()).expect("fts").is_empty());
     }
 
     #[test]
@@ -375,7 +286,7 @@ mod tests {
         let mut pruned = prune(&conn, 3).expect("prune");
         pruned.sort();
         assert_eq!(pruned.len(), 2);
-        let rows = recent(&conn, 10, 100).expect("recent");
+        let rows = search(&conn, Search::Recent, 10, 100, &SearchFilters::default()).expect("recent");
         assert_eq!(
             rows.iter().map(|r| r.head.as_str()).collect::<Vec<_>>(),
             ["clip 4", "clip 3", "clip 2", "old but pinned"]

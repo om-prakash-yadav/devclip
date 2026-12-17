@@ -5,11 +5,9 @@ use std::sync::Arc;
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::{palette, shortcut};
-
-pub const OPEN_SETTINGS_EVENT: &str = "open-settings";
 
 pub fn create(app: &AppHandle, paused: Arc<AtomicBool>) -> tauri::Result<()> {
     let open = MenuItem::with_id(
@@ -32,12 +30,7 @@ pub fn create(app: &AppHandle, paused: Arc<AtomicBool>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => palette::show(app),
-            "settings" => {
-                palette::show(app);
-                if let Err(err) = app.emit_to(palette::WINDOW_LABEL, OPEN_SETTINGS_EVENT, ()) {
-                    log::warn!("could not open settings: {err}");
-                }
-            }
+            "settings" => palette::show_view(app, palette::View::Settings),
             "pause" => {
                 // The native check item has already toggled itself.
                 let is_paused = pause_item.is_checked().unwrap_or(false);

@@ -14,6 +14,11 @@ pub enum ContentType {
     Url,
     ErrorLog,
     Color,
+    Email,
+    Phone,
+    Path,
+    Markdown,
+    Command,
     PlainText,
 }
 
@@ -26,6 +31,11 @@ impl ContentType {
             Self::Url => "url",
             Self::ErrorLog => "error_log",
             Self::Color => "color",
+            Self::Email => "email",
+            Self::Phone => "phone",
+            Self::Path => "path",
+            Self::Markdown => "markdown",
+            Self::Command => "command",
             Self::PlainText => "plain_text",
         }
     }
@@ -68,12 +78,27 @@ static ERROR_STRONG_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-static ERROR_WORD_RE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(?:error|errors|exception|fatal|failed|failure|panic|panicked|segfault|errno|traceback|refused|denied|timed out|timeout|not found|cannot|unable to|undefined|econnrefused|econnreset|eaddrinuse|enoent|eacces|eperm|etimedout|enotfound)\b")
+static ERROR_SIGNATURE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?m)(?:^\s*(?i:(?:error|failed|fatal|critical|panic|exception)\s*[:\[]|\[error\])|\b[A-Za-z]+(?:Exception|Error)\b\s*[:(]|\b(?:ECONNREFUSED|ECONNRESET|EADDRINUSE|ENOENT|EACCES|EPERM|ETIMEDOUT|ENOTFOUND)\b|\b(?:ERROR|FATAL|CRITICAL)\b[:\s]|\bexit (?:code|status) -?\d+|\bstatus code [45]\d\d|\b\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}\b.*\bfailed\b)")
 });
 
-static ERROR_SIGNATURE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)(?:\berror\b\s*[:\[(]|\[error\]|\bfailed\b\s*[:(]|\w+(?:exception|error)\b|\bE[A-Z]{4,}\b|exit (?:code|status) -?\d+|status code \d{3}|\b(?:\d{1,3}\.){3}\d{1,3}:\d{2,5}\b|^\s*(?:ERROR|FATAL|CRITICAL)\b)")
+static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)^[a-z0-9_%+.'-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$")
+});
+static DOMAIN_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)^(?:localhost:\d{1,5}|(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|edu|gov|dev|ai|app|in|uk|me|info|tech|xyz)(?::\d{1,5})?)(?:[/?#]\S*)?$")
+});
+static PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|%[\w()]+%\\|~[\\/]|\.{1,2}[\\/]|/(?:[^/\s]+/))[^\r\n]+$")
+});
+static PHONE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^\+?(?:\([0-9]{1,5}\)|[0-9])[0-9 ().-]*[0-9]$")
+});
+static COMMAND_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(?:\$\s+\S+|(?:npm|npx|pnpm|yarn|bun|git|docker|kubectl|cargo|rustup|pip3?|brew|apt(?:-get)?|curl|wget|sudo|chmod|mkdir|rm|winget|pwsh|ssh|python3?|node|dotnet)\s+\S+|go\s+(?:run|build|mod|get|test|install)\b|(?:Get|Set|New|Remove|Invoke|Start|Stop|Copy|Move|Select|Write)-[A-Z]\w+)")
+});
+static MARKDOWN_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?m)^(?:#{1,6}\s+\S|[\x60]{3}|- \[[ xX]\] |\[[^\]\n]+\]\(https?://)")
 });
 
 static SQL_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -114,7 +139,7 @@ static CODE_LINE_RE: LazyLock<Regex> = LazyLock::new(|| {
         r"|@\w+(?:\(.*\))?\s*$",
         r"|<\/?[a-zA-Z][\w-]*(?:\s[^>]*)?\/?>",
         r"|\$\s+\S+",
-        r"|(?:npm|npx|pnpm|yarn|bun|git|docker|kubectl|cargo|rustup|pip3?|go|brew|apt(?:-get)?|curl|wget|sudo|chmod|mkdir|rm)\s+-{0,2}[\w.@/:=-]+",
+        r"|(?:npm|npx|pnpm|yarn|bun|git|docker|kubectl|cargo|rustup|pip3?|brew|apt(?:-get)?|curl|wget|sudo|chmod|mkdir|rm)\s+-{0,2}[\w.@/:=-]+",
         r"|export\s+[A-Z_][A-Z0-9_]*=",
         r")",
     ))
@@ -132,14 +157,26 @@ pub fn classify(text: &str) -> ContentType {
         ContentType::PlainText
     } else if COLOR_RE.is_match(t) {
         ContentType::Color
-    } else if is_url(t) {
+    } else if EMAIL_RE.is_match(t) {
+        ContentType::Email
+    } else if !t.contains(['\n', '\r']) && PATH_RE.is_match(t.trim_matches('"')) {
+        ContentType::Path
+    } else if t.len() <= 30 && PHONE_RE.is_match(t)
+        && (10..=15).contains(&t.bytes().filter(u8::is_ascii_digit).count())
+        && (t.starts_with('+') || !t.contains('.') && t.matches('-').count() <= 2) {
+        ContentType::Phone
+    } else if is_url(t) || DOMAIN_RE.is_match(t) {
         ContentType::Url
     } else if is_json(t) {
         ContentType::Json
-    } else if is_error_log(t) {
-        ContentType::ErrorLog
     } else if SQL_RE.is_match(t) {
         ContentType::Sql
+    } else if !t.contains('\n') && COMMAND_RE.is_match(t) {
+        ContentType::Command
+    } else if MARKDOWN_RE.is_match(t) {
+        ContentType::Markdown
+    } else if is_error_log(t) {
+        ContentType::ErrorLog
     } else if is_code(t) {
         ContentType::Code
     } else {
@@ -160,8 +197,7 @@ fn is_error_log(t: &str) -> bool {
     if ERROR_STRONG_RE.is_match(t) {
         return true;
     }
-    let words = ERROR_WORD_RE.find_iter(t).take(3).count();
-    words >= 3 || (words >= 1 && ERROR_SIGNATURE_RE.is_match(t))
+    ERROR_SIGNATURE_RE.is_match(t)
 }
 
 fn is_code(t: &str) -> bool {
@@ -174,7 +210,6 @@ fn is_code(t: &str) -> bool {
         .filter(|line| {
             CODE_LINE_RE.is_match(line)
                 || (CODE_TAIL_RE.is_match(line) && CODE_TOKEN_RE.is_match(line))
-                || line.trim_end().ends_with(';')
                 || line.trim_end().ends_with('{')
         })
         .count();
@@ -234,7 +269,7 @@ mod tests {
         assert_eq!(classify("const x = useMemo(() => compute(a), [a]);"), Code);
         assert_eq!(classify("fn main() {\n    println!(\"hi\");\n}"), Code);
         assert_eq!(classify("def handler(event):\n    return event['body']"), Code);
-        assert_eq!(classify("docker compose up -d --build"), Code);
+        assert_eq!(classify("docker compose up -d --build"), Command);
         assert_eq!(classify("<div className=\"p-4\">hello</div>"), Code);
     }
 
@@ -245,6 +280,27 @@ mod tests {
         }
         assert_ne!(classify("#hashtag"), Color);
         assert_ne!(classify("#123 is the issue"), Color);
+    }
+
+    #[test]
+    fn everyday_categories() {
+        for (input, expected) in [
+            ("alex+work@example.org", Email),
+            ("+91 98765 43210", Phone),
+            ("2026-12-17", PlainText),
+            (r"C:\My Tools\app.exe", Path),
+            ("~/Documents/notes.md", Path),
+            ("example.org/docs", Url),
+            ("localhost:8080/test", Url),
+            ("# Plan\n- [ ] Review", Markdown),
+            ("git status", Command),
+            ("Get-Process", Command),
+            ("go to the store", PlainText),
+            ("I cannot fix the timeout error and the request failed.", PlainText),
+            ("SELECT error FROM errors WHERE failed = 1", Sql),
+        ] {
+            assert_eq!(classify(input), expected, "{input}");
+        }
     }
 
     #[test]

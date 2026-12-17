@@ -1,0 +1,133 @@
+.grove, .grove-button {
+  --grove-accent: #89e0b0;
+  --grove-ink: #103c32;
+}
+[data-theme="light"] :is(.grove,.grove-button) {
+  --grove-accent: #176b52;
+  --grove-ink: #fff;
+}
+.grove-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--grove-accent);
+  overflow: hidden;
+  border-radius: 8px;
+}
+.grove-button:is(:hover,[data-status="running"],[data-status="paused"]) {
+  background: color-mix(in srgb, var(--grove-accent) 12%, transparent);
+}
+.grove-button i { position: absolute; inset: auto auto 0 0; height: 2px; background: currentColor; }
+.grove-button[data-status="paused"] { color: var(--color-zinc-300); }
+.grove-button[data-status="done"] { background: var(--grove-accent); color: var(--grove-ink); }
+.grove {
+  grid-template-columns: 57% 43%;
+  background: #172326;
+  --sky: #25355d;
+  --horizon: #eb9e8b;
+  --ridge: #786987;
+  --birds: #333556;
+}
+[data-theme="light"] .grove {
+  background: #f8faf7;
+  --sky: #9bdbd6;
+  --horizon: #ffe6bd;
+  --ridge: #adada2;
+  --birds: #316566;
+}
+.grove-scene { position: relative; isolation: isolate; overflow: hidden; }
+.grove-scene > svg { width: 100%; height: 100%; position: absolute; inset: 0; }
+.grove-scene h1 {
+  position: absolute;
+  top: 26px;
+  left: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: -.4px;
+  font-size: 18px;
+  font-weight: 650;
+  color: #fff6dc;
+}
+[data-theme="light"] .grove-scene h1 { color: #144941; }
+.grove-controls {
+  display: grid;
+  align-content: center;
+  padding: 0 36px;
+  position: relative;
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--grove-accent) 8%, transparent), transparent 75%);
+}
+.grove-main { display: grid; text-align: center; animation: control-enter 320ms var(--ease-glide); }
+.grove-controls .dismiss-button { inset: 12px 12px auto auto; position: absolute; }
+.grove-main h2 { font-size: 17px; font-weight: 560; color: var(--grove-accent); }
+.grove-time {
+  font-size: 76px;
+  line-height: 1.2;
+  letter-spacing: -.06em;
+  font-weight: 510;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0 24px;
+}
+.grove-presets, .grove-meter { height: 40px; font-size: 12px; }
+.grove-presets {
+  display: flex;
+  padding: 4px;
+  border-radius: 13px;
+  gap: 3px;
+  background: color-mix(in srgb, var(--grove-accent) 9%, transparent);
+}
+.grove-main button { transition: background-color 170ms, box-shadow 170ms; cursor: pointer; font-weight: 550; }
+.grove-presets button { flex: 1; border-radius: 10px; }
+.grove-presets button[aria-pressed="true"] { background: var(--glass-tint-strong); color: var(--grove-accent); box-shadow: 0 1px 4px #0002; }
+.grove-presets button:hover, .grove-actions button:hover { box-shadow: inset 0 0 0 1px var(--grove-accent); }
+.grove-meter { color: var(--color-zinc-300); padding-top: 4px; }
+.grove-meter div { height: 6px; border-radius: 4px; background: var(--glass-line); margin-bottom: 9px; }
+.grove-meter i { display: block; border-radius: inherit; height: 100%; background: var(--grove-accent); transition: width 1s linear; }
+.grove-actions { display: flex; gap: 10px; margin: 28px 0 14px; }
+.grove-actions button {
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: auto;
+  border-radius: 14px;
+  background: var(--glass-line);
+  font-size: 14px;
+}
+.grove-actions .grove-primary { flex-grow: 3; background: var(--grove-accent); color: var(--grove-ink); }
+.grove-actions .grove-primary:hover { background: color-mix(in srgb, var(--grove-accent), var(--grove-ink) 10%); }
+.grove-today {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  position: absolute;
+  bottom: 28px;
+  left: 36px;
+  right: 36px;
+  border-top: 1px solid var(--glass-line);
+  padding-top: 18px;
+  font-size: 13px;
+  color: var(--color-zinc-400);
+}
+.grove-today span:first-child { margin-right: auto; }
+.grove-today strong { font-weight: 550; color: var(--color-zinc-200); }
+@media (prefers-reduced-motion: no-preference) {
+  .grove-sway { animation: grove-sway 7s ease-in-out infinite alternate; }
+  .grove-clouds { animation: grove-drift 24s ease-in-out infinite alternate; }
+  .grove-mote { animation: grove-float 6s ease-in-out infinite; }
+  .grove-scene [data-paused="true"] * { animation-play-state: paused; }
+}
+@keyframes grove-sway { from { transform: skewX(-1deg); } to { transform: skewX(1.3deg); } }
+@keyframes grove-drift { to { transform: translateX(36px); } }
+@keyframes grove-float {
+  0%, 100% { opacity: 0; }
+  50% { opacity: .95; }
+  to { transform: translate(17px,-64px); }
+}

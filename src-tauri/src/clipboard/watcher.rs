@@ -18,8 +18,6 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
 use super::{classifier, image, platform, secrets};
-use crate::ai::indexer::Indexer;
-use crate::ai::vector_index::VectorIndex;
 use crate::db::queries::{self, NewClip, KIND_FILES, KIND_IMAGE};
 use crate::db::Db;
 
@@ -29,12 +27,10 @@ const MAX_CLIP_BYTES: usize = 1024 * 1024;
 
 pub const CLIPS_CHANGED_EVENT: &str = "clips-changed";
 
-/// Everything the watcher needs to persist and index a clip.
+/// Everything the watcher needs to persist a clip.
 pub struct Sinks {
     pub app: AppHandle,
     pub db: Db,
-    pub indexer: Indexer,
-    pub index: Arc<VectorIndex>,
     /// Unpinned clips to keep (from settings; updated live).
     pub history_limit: Arc<AtomicU32>,
 }
@@ -87,9 +83,14 @@ enum Captured {
 }
 
 fn tick(sinks: &Sinks, state: &mut WatchState) -> Result<(), String> {
+    let image_write = match super::writer::IMAGE_WRITE.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+        Err(std::sync::TryLockError::Poisoned(err)) => err.into_inner(),
+    };
     // Cheap change detection where the platform supports it.
     if let Some(sequence) = platform::sequence_number() {
-        if state.last_sequence == Some(sequence) {
+        if state.last_sequence == Some(sequence) || image_write.defer_read(sequence, std::time::Instant::now()) {
             return Ok(());
         }
         state.last_sequence = Some(sequence);
@@ -117,6 +118,7 @@ fn tick(sinks: &Sinks, state: &mut WatchState) -> Result<(), String> {
         }
     };
 
+    drop(image_write);
     let hash = match &captured {
         Captured::Text(text) => sha256_hex(text.as_bytes()),
         Captured::Files(paths) => sha256_hex(files_text(paths).as_bytes()),
@@ -144,10 +146,7 @@ fn tick(sinks: &Sinks, state: &mut WatchState) -> Result<(), String> {
             }
             let content_type = classifier::classify(&text);
             let is_sensitive = secrets::is_sensitive(&text);
-            let id = save(sinks, &NewClip::text(&text, &hash, content_type.as_str(), is_sensitive, now_millis()))?;
-            // Embedding happens on the indexer thread; capture never waits on the model.
-            sinks.indexer.enqueue(id);
-            id
+            save(sinks, &NewClip::text(&text, &hash, content_type.as_str(), is_sensitive, now_millis()))?
         }
         Captured::Files(paths) => {
             let content = files_text(&paths);
@@ -205,6 +204,7 @@ fn read_clipboard(cb: &mut Clipboard) -> Result<Option<Captured>, String> {
             Ok(Some(Captured::Image { width, height, rgba: img.bytes.into_owned() }))
         }
         Err(arboard::Error::ContentNotAvailable) => Ok(None),
+        Err(arboard::Error::ClipboardOccupied) => Err("clipboard busy while reading image".into()),
         Err(err) => {
             log::debug!("could not read clipboard image: {err}");
             Ok(None)
@@ -215,9 +215,8 @@ fn read_clipboard(cb: &mut Clipboard) -> Result<Option<Captured>, String> {
 fn save(sinks: &Sinks, clip: &NewClip<'_>) -> Result<i64, String> {
     let conn = sinks.db.conn();
     let id = queries::upsert_clip(&conn, clip).map_err(|e| format!("save clip: {e}"))?;
-    match queries::prune(&conn, sinks.history_limit.load(Ordering::Relaxed)) {
-        Ok(pruned) => sinks.index.remove(&pruned),
-        Err(err) => log::warn!("failed to prune clip history: {err}"),
+    if let Err(err) = queries::prune(&conn, sinks.history_limit.load(Ordering::Relaxed)) {
+        log::warn!("failed to prune clip history: {err}");
     }
     log::debug!("captured clip {id} ({}, {})", clip.kind, clip.content_type);
     Ok(id)

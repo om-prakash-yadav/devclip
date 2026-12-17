@@ -5,11 +5,16 @@ import { api, errorMessage, events } from "../lib/api";
 import type { AiAction, ClipSummary } from "../lib/types";
 import { AiActionMenu } from "./AiActionMenu";
 import { AiResultView } from "./AiResultView";
+import { FilterMenu, ActiveFilters, emptyFilters, filterCount } from "./ClipFilters";
 import { HistoryList } from "./HistoryList";
 import { SearchIcon } from "./icons";
 import { PreviewPane } from "./PreviewPane";
-import { SemanticStatus } from "./SemanticStatus";
+import { flushSync } from "react-dom";
+import { invoke } from "@tauri-apps/api/core";
+import { ImageTools } from "./ImageTools";
+import { Agenda } from "./Calendar";
 import { SettingsModal } from "./SettingsModal";
+import { FocusGrove } from "./focus/FocusGrove";
 
 const SEARCH_DEBOUNCE_MS = 60;
 const PAGE_JUMP = 8;
@@ -18,6 +23,9 @@ const PAGE_JUMP = 8;
 type Pane = "preview" | "actions" | "result";
 
 export function CommandPalette() {
+  const [filters, setFilters] = useState(emptyFilters);
+  const filtersRef = useRef(emptyFilters);
+  const filterMenu = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [clips, setClips] = useState<ClipSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -25,11 +33,15 @@ export function CommandPalette() {
   const [marked, setMarked] = useState<Map<number, ClipSummary>>(new Map());
   const [revealed, setRevealed] = useState(false);
   const [pane, setPane] = useState<Pane>("preview");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [imagePaths, setImagePaths] = useState<string[]>([]);
+  const [settings, setSettings] = useState<"direct" | "overlay" | "events" | "focus" | "images" | "calendar" | null>(null);
+  const settingsOpen = settings !== null;
   const [toast, setToast] = useState<string | null>(null);
   const ai = useAiRun();
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const queryRef = useRef(query);
   const requestSeq = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -52,7 +64,7 @@ export function CommandPalette() {
     async (q: string) => {
       const seq = ++requestSeq.current;
       try {
-        const results = await api.searchClips(q);
+        const results = await api.searchClips(q, 100, filtersRef.current);
         if (seq === requestSeq.current) setClips(results);
       } catch (err) {
         if (seq === requestSeq.current) flash(errorMessage(err));
@@ -69,6 +81,17 @@ export function CommandPalette() {
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
 
+  /** Glide the contents in each time the palette is shown. */
+  const playEntrance = useCallback(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    el.classList.remove("anim-window");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("anim-window");
+  }, []);
+
+  // Native palette-shown already restarts the entrance. A WebView blur
+  // can also occur while visible, so never blank the contents on blur.
   const backToList = useCallback(() => {
     ai.cancel();
     setPane("preview");
@@ -78,24 +101,38 @@ export function CommandPalette() {
   useEffect(() => {
     const unlisteners = [
       events.onClipsChanged(() => void refresh(queryRef.current)),
-      events.onPaletteShown(() => {
+      events.onPaletteShown((view) => {
+        actionsRef.current?.hidePopover();
+        filterMenu.current?.hidePopover();
+        filtersRef.current = emptyFilters;
+        setFilters(emptyFilters);
         ai.reset();
         setPane("preview");
-        setSettingsOpen(false);
+        flushSync(() => {
+          setImagePaths(typeof view === "object" ? view.images : []);
+          setSettings(typeof view === "object" ? "images" : view === "settings" ? "direct" : view === "clipboard" ? null : view);
+        });
         setQuery("");
         setSelectedId(null);
         setMarked(new Map());
         setRevealed(false);
         void refresh("");
-        inputRef.current?.focus();
+        setToast(null);
+        void invoke("present_palette").catch(console.error);
+        if (view === "clipboard") {
+          playEntrance();
+          focusSearch();
+        }
       }),
-      events.onOpenSettings(() => setSettingsOpen(true)),
     ];
+    let live = true;
+    void unlisteners[1].then(() => { if (live) return invoke("palette_ready"); }).catch(console.error);
     return () => {
+      live = false;
       for (const p of unlisteners) void p.then((unlisten) => unlisten());
     };
     // ai.reset is a stable callback, so it is safe to omit from the deps.
-  }, [refresh]);
+  }, [refresh, playEntrance, focusSearch]);
 
   // Never leave a secret revealed when moving to another clip.
   useEffect(() => setRevealed(false), [selected?.id]);
@@ -162,7 +199,7 @@ export function CommandPalette() {
       if (!clip) return;
       try {
         const pinned = await api.togglePin(clip.id);
-        flash(pinned ? "Pinned — kept forever, shown first on the bar" : "Unpinned");
+        flash(pinned ? "Pinned to clipboard history" : "Unpinned");
       } catch (err) {
         flash(errorMessage(err));
       }
@@ -209,10 +246,26 @@ export function CommandPalette() {
     setPane("actions");
   }, [actionTargets.length, ai, flash, selected]);
 
+  function applyFilters(next: typeof emptyFilters) {
+    filtersRef.current = next;
+    setFilters(next);
+    setSelectedId(null);
+    setRevealed(false);
+    if (pane !== "preview") backToList();
+    void refresh(queryRef.current);
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
       e.preventDefault();
-      setSettingsOpen(true);
+      filterMenu.current?.showPopover();
+      filterMenu.current?.querySelector<HTMLButtonElement>("[data-choice]")?.focus();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+      actionsRef.current?.hidePopover();
+      e.preventDefault();
+      setSettings("overlay");
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
@@ -220,7 +273,19 @@ export function CommandPalette() {
       void togglePin(selected);
       return;
     }
+    if (actionsRef.current?.matches(":popover-open")) {
+      actionsRef.current.hidePopover();
+      if (e.key === "Escape" || e.key === "F1") {
+        e.preventDefault();
+        return;
+      }
+    }
     switch (e.key) {
+      case "F1":
+        e.preventDefault();
+        actionsRef.current?.showPopover();
+        actionsRef.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+        break;
       case "ArrowDown":
         e.preventDefault();
         select(selectedIndex + 1);
@@ -260,6 +325,7 @@ export function CommandPalette() {
       case "Escape":
         e.preventDefault();
         if (query) setQuery("");
+        else if (filterCount(filters)) applyFilters(emptyFilters);
         else if (marked.size > 0) setMarked(new Map());
         else void api.hidePalette();
         break;
@@ -271,109 +337,148 @@ export function CommandPalette() {
     }
   };
 
-  return (
-    <div className="relative flex h-full flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/[0.97] font-sans text-zinc-200 shadow-2xl">
-      <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800/80 px-4" data-tauri-drag-region>
-        <SearchIcon className="h-4 w-4 shrink-0 text-zinc-500" />
-        <input
-          ref={inputRef}
-          autoFocus
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setSelectedId(null);
-            if (pane !== "preview") backToList();
-          }}
-          onKeyDown={onKeyDown}
-          placeholder="Search clipboard history…"
-          spellCheck={false}
-          autoComplete="off"
-          className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
-        />
-        <span className="shrink-0 text-[11px] tabular-nums text-zinc-600">
-          {clips.length > 0 && `${clips.length}${clips.length >= 100 ? "+" : ""} ${query ? "results" : "clips"}`}
-        </span>
-        <SemanticStatus />
-      </div>
+  const commands = [
+    { label: "Paste", shortcut: "Enter", run: () => paste(selected, "paste"), disabled: !selected },
+    { label: "Copy", shortcut: "Shift + Enter", run: () => paste(selected, "copy"), disabled: !selected },
+    { label: "AI actions", shortcut: "Tab", run: openActions, disabled: !actionTargets.length },
+    { label: selected && marked.has(selected.id) ? "Unmark" : "Mark", shortcut: "Shift + Space", run: () => toggleMark(selected), disabled: !selected },
+    { label: selected?.pinned ? "Unpin" : "Pin", shortcut: "Ctrl + P", run: () => togglePin(selected), disabled: !selected },
+    { label: "Delete", shortcut: "Shift + Del", run: () => remove(selected), disabled: !selected },
+    { label: "Settings", shortcut: "Ctrl + ,", run: () => setSettings("overlay") },
+    { label: "Focus Grove", shortcut: "", run: () => void api.openPalette("focus") },
+    { label: "Close", shortcut: "Esc", run: () => api.hidePalette() },
+  ];
 
-      <div className="flex min-h-0 flex-1">
-        <div className="w-[42%] min-w-0 border-r border-zinc-800/80">
-          <HistoryList
-            clips={clips}
-            selectedIndex={selectedIndex}
-            markedIds={marked}
-            query={debouncedQuery}
-            onSelect={(i) => {
-              select(i);
+  return (
+    <div className="glass-window relative flex h-full flex-col overflow-hidden font-sans text-zinc-200">
+      <div
+        inert={settingsOpen}
+        ref={contentRef}
+        data-settings={settingsOpen ? settings === "overlay" ? "overlay" : "direct" : undefined}
+        className="palette-content anim-window flex min-h-0 flex-1 flex-col"
+      >
+        <div className="glass-divider flex shrink-0 items-center gap-3 border-b px-5" data-tauri-drag-region>
+          <SearchIcon className="h-[18px] w-[18px] shrink-0 text-zinc-400" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedId(null);
               if (pane !== "preview") backToList();
             }}
-            onToggleMark={(i) => toggleMark(clips[i] ?? null)}
-            onActivate={(i) => void paste(clips[i] ?? null, "paste")}
+            onKeyDown={onKeyDown}
+            aria-label="Search clipboard"
+            placeholder="Search clipboard…"
+            spellCheck={false}
+            autoComplete="off"
+            className="h-14 min-w-0 flex-1 bg-transparent text-[16px] tracking-[-0.01em] text-zinc-50 placeholder:text-zinc-300 focus:outline-none"
           />
+          <FilterMenu menuRef={filterMenu} value={filters} onChange={applyFilters} focusSearch={focusSearch} />
+          {marked.size > 0 && <span className="text-xs text-zinc-300">{marked.size} marked</span>}
+          <button
+            type="button"
+            popoverTarget="clip-actions"
+            aria-label="Actions and shortcuts"
+            title="Actions and shortcuts (F1)"
+            onMouseDown={(e) => e.preventDefault()}
+            className="glass-hover grid size-8 place-items-center rounded-lg text-zinc-300 hover:bg-(--glass-fill-hover)"
+          >
+            <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden>
+              {[4, 10, 16].map((x) => <circle key={x} cx={x} cy="10" r="1.5" />)}
+            </svg>
+          </button>
+          <div
+            ref={actionsRef}
+            id="clip-actions"
+            popover="auto"
+            aria-label="Actions and shortcuts"
+            className="glass-flyout anim-drop fixed inset-auto top-12 right-4 m-0 w-60 rounded-xl border-0 p-1.5 text-[13px] text-zinc-100"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                actionsRef.current?.hidePopover();
+                inputRef.current?.focus();
+              }
+            }}
+          >
+            {commands.map(({ label, shortcut, run, disabled }) => (
+              <button
+                type="button"
+                key={shortcut}
+                disabled={disabled}
+                className="glass-hover flex h-9 w-full items-center justify-between rounded-lg px-3 enabled:hover:bg-(--glass-fill-hover) disabled:opacity-40"
+                onClick={() => {
+                  actionsRef.current?.hidePopover();
+                  inputRef.current?.focus();
+                  void run();
+                }}
+              >
+                {label}
+                <kbd className="font-sans text-[11px] text-zinc-300">{shortcut}</kbd>
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="min-w-0 flex-1 bg-zinc-900/30">
-          {pane === "actions" ? (
-            <AiActionMenu targets={actionTargets} onRun={runAction} onClose={backToList} />
-          ) : pane === "result" && ai.run ? (
-            <AiResultView
-              run={ai.run}
-              onOutput={output}
-              onBack={backToList}
-              onOpenActions={openActions}
-              onOpenSettings={() => setSettingsOpen(true)}
+
+        <ActiveFilters value={filters} onChange={applyFilters} />
+        <div className="flex min-h-0 flex-1">
+          <div className={clips.length || pane !== "preview" ? "glass-divider w-[42%] min-w-0 border-r" : "w-full"}>
+            <HistoryList
+              clips={clips}
+              selectedIndex={selectedIndex}
+              markedIds={marked}
+              query={debouncedQuery}
+              filtered={filterCount(filters) > 0}
+              onSelect={(i) => {
+                select(i);
+                if (pane !== "preview") backToList();
+              }}
+              onToggleMark={(i) => toggleMark(clips[i] ?? null)}
+              onActivate={(i) => void paste(clips[i] ?? null, "paste")}
             />
-          ) : (
-            <PreviewPane clip={selected} revealed={revealed} onToggleReveal={() => setRevealed((r) => !r)} />
-          )}
+          </div>
+          <div hidden={!clips.length && pane === "preview"} key={pane} className="fluent-pane min-w-0 flex-1 bg-(--glass-fill-press)">
+            {pane === "actions" ? (
+              <AiActionMenu targets={actionTargets} onRun={runAction} onClose={backToList} />
+            ) : pane === "result" && ai.run ? (
+              <AiResultView
+                run={ai.run}
+                onOutput={output}
+                onBack={backToList}
+                onOpenActions={openActions}
+                onOpenSettings={() => setSettings("overlay")}
+              />
+            ) : (
+              <PreviewPane clip={selected} revealed={revealed} onToggleReveal={() => setRevealed((r) => !r)} />
+            )}
+          </div>
         </div>
+
       </div>
 
-      <footer className="flex h-9 shrink-0 items-center gap-4 border-t border-zinc-800/80 bg-zinc-900/40 px-4 text-[11px] text-zinc-500">
-        {toast ? (
-          <span className="truncate text-zinc-300">{toast}</span>
-        ) : (
-          <>
-            <Hint keys={["↵"]} label="Paste" />
-            <Hint keys={["⇧", "↵"]} label="Copy" />
-            <Hint keys={["Tab"]} label="AI Actions" />
-            <Hint keys={["⇧", "Space"]} label={marked.size > 0 ? `Mark (${marked.size})` : "Mark"} />
-            <Hint keys={["Ctrl", "P"]} label="Pin" />
-            <Hint keys={["⇧", "Del"]} label="Delete" />
-            <span className="ml-auto flex gap-4">
-              <Hint keys={["Ctrl", ","]} label="Settings" />
-              <Hint keys={["Esc"]} label="Close" />
-            </span>
-          </>
-        )}
-      </footer>
+      {toast && (
+        <div key={toast} role="status" className="glass-flyout anim-rise pointer-events-none absolute z-30 inset-x-0 bottom-4 mx-auto w-fit max-w-[90%] rounded-xl px-4 py-2 text-xs text-zinc-100">
+          {toast}
+        </div>
+      )}
 
-      {settingsOpen && (
+      {settings === "events" && <Agenda close={() => void api.hidePalette()} manage={() => setSettings("calendar")} />}
+      {settings === "images" && <ImageTools key={JSON.stringify(imagePaths)} paths={imagePaths} />}
+      {settings === "focus" && <FocusGrove />}
+      {settingsOpen && settings !== "events" && settings !== "images" && settings !== "focus" && (
         <SettingsModal
+          key={settings}
+          initialPage={settings === "calendar" ? "calendar" : "general"}
           onClose={() => {
-            setSettingsOpen(false);
+            if (settings === "calendar") return setSettings("events");
+            if (settings === "direct") return void api.hidePalette();
+            setSettings(null);
             if (pane === "preview") focusSearch();
           }}
           onNotify={flash}
         />
       )}
     </div>
-  );
-}
-
-function Hint({ keys, label }: { keys: string[]; label: string }) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <span className="flex gap-0.5">
-        {keys.map((k) => (
-          <kbd
-            key={k}
-            className="min-w-[18px] rounded border border-zinc-700/80 bg-zinc-800/80 px-1 text-center font-sans text-[10px] leading-4 text-zinc-300"
-          >
-            {k}
-          </kbd>
-        ))}
-      </span>
-      {label}
-    </span>
   );
 }

@@ -2,34 +2,38 @@
 
 mod ai;
 mod bar;
+mod calendar;
 mod clipboard;
 mod commands;
 mod context;
 mod db;
 mod error;
 mod palette;
+mod flight;
 mod settings;
 mod shortcut;
 mod state;
+mod theme;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::Arc;
 
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::{Manager, RunEvent};
 
-use crate::ai::embedder::Embedder;
-use crate::ai::indexer::{self, ProgressListener};
-use crate::ai::vector_index::VectorIndex;
 use crate::clipboard::watcher::{self, Sinks};
 use crate::clipboard::writer::ClipboardWriter;
 use crate::db::Db;
 use crate::state::AppState;
 
 pub fn run() {
+    // Keep the first WebView2 frame transparent before page styles load.
+    #[cfg(windows)]
+    std::env::set_var("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000");
+
     let app = tauri::Builder::default()
-        // Must be first: a second launch just re-opens the existing palette.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| palette::show(app)))
+        // Starting another copy must never expose clipboard contents.
+        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -47,20 +51,7 @@ pub fn run() {
             let db = Db::open(&db_path)?;
             log::info!("database ready at {}", db_path.display());
 
-            // Semantic search: the model is loaded lazily by the indexer/search.
-            let status_app = app.handle().clone();
-            let notify_status: ProgressListener = Arc::new(move || {
-                if let Err(err) = status_app.emit(commands::INDEX_STATUS_EVENT, ()) {
-                    log::debug!("could not emit index status: {err}");
-                }
-            });
-            let on_model_state = notify_status.clone();
-            let embedder = Arc::new(Embedder::new(
-                data_dir.join("models"),
-                Some(Box::new(move |_state| on_model_state())),
-            ));
-            let index = Arc::new(VectorIndex::default());
-            let indexer = indexer::spawn(db.clone(), embedder.clone(), index.clone(), notify_status);
+            remove_legacy_model_cache(&data_dir);
 
             let general = settings::load_general(&db.conn());
             let history_limit = Arc::new(AtomicU32::new(general.history_limit));
@@ -68,8 +59,6 @@ pub fn run() {
             app.manage(AppState {
                 db: db.clone(),
                 writer: ClipboardWriter::default(),
-                embedder,
-                index: index.clone(),
                 http: ai::client::http_client(),
                 ai_jobs: Default::default(),
                 general: std::sync::Mutex::new(general.clone()),
@@ -77,25 +66,32 @@ pub fn run() {
             });
 
             let handle = app.handle();
-            palette::install_window_behaviour(handle);
+
             bar::install_window_behaviour(handle);
-            bar::apply(handle, &general);
-            bar::spawn_watcher(handle.clone());
             context::spawn(handle.clone());
+            theme::apply_glass(handle, theme::current());
+            bar::native_ready(handle);
+            bar::spawn_watcher(handle.clone());
+            theme::spawn_watcher(handle.clone());
             tray::create(handle, paused.clone())?;
             shortcut::register(handle)?;
-            watcher::spawn(Sinks { app: handle.clone(), db, indexer, index, history_limit }, paused);
+            calendar::start(handle)?;
+            watcher::spawn(Sinks { app: handle.clone(), db, history_limit }, paused);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            palette::palette_ready,
+            palette::present_palette,
+            bar::bar_ready,
             commands::search_clips,
             commands::get_clip,
             commands::paste_clip,
+            flight::bar_paste,
+            bar::position_clip_preview,
             commands::copy_clip,
             commands::paste_text,
             commands::delete_clip,
             commands::hide_palette,
-            commands::get_index_status,
             commands::get_ai_settings,
             commands::save_ai_settings,
             commands::set_api_key,
@@ -110,12 +106,23 @@ pub fn run() {
             commands::list_monitors,
             commands::get_bar_context,
             commands::media_control,
-            commands::media_pip,
             commands::rewrite_selection,
             commands::cancel_rewrite,
+            context::file_actions::image_preview,
             commands::run_file_action,
             commands::copy_paths,
             commands::open_palette,
+            commands::get_system_theme,
+            calendar::calendar_status,
+            calendar::calendar_alerts,
+            calendar::dismiss_calendar_alert,
+            calendar::calendar_connect,
+            calendar::calendar_disconnect,
+            calendar::calendar_update,
+            calendar::calendar_test,
+            calendar::calendar_sync,
+            calendar::calendar_setup,
+
         ])
         .build(tauri::generate_context!());
 
@@ -133,4 +140,17 @@ pub fn run() {
             bar::shutdown(handle);
         }
     });
+}
+
+/// Older versions downloaded a ~90 MB embedding model for semantic search.
+/// Search is keyword-only now, so reclaim that disk space once.
+fn remove_legacy_model_cache(data_dir: &std::path::Path) {
+    let models = data_dir.join("models");
+    if !models.exists() {
+        return;
+    }
+    match std::fs::remove_dir_all(&models) {
+        Ok(()) => log::info!("removed unused embedding model cache at {}", models.display()),
+        Err(err) => log::warn!("could not remove {}: {err}", models.display()),
+    }
 }

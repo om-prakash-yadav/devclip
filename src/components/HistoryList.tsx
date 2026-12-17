@@ -1,7 +1,7 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { relativeTime, splitByTerms } from "../lib/format";
 import type { ClipSummary } from "../lib/types";
-import { LockIcon, SparkleIcon } from "./icons";
+import { LockIcon } from "./icons";
 import { ClipThumb, PinIcon } from "./ClipThumb";
 
 interface HistoryListProps {
@@ -9,6 +9,7 @@ interface HistoryListProps {
   selectedIndex: number;
   markedIds: ReadonlyMap<number, unknown>;
   query: string;
+  filtered: boolean;
   onSelect: (index: number) => void;
   onToggleMark: (index: number) => void;
   onActivate: (index: number) => void;
@@ -19,27 +20,49 @@ export function HistoryList({
   selectedIndex,
   markedIds,
   query,
+  filtered,
   onSelect,
   onToggleMark,
   onActivate,
 }: HistoryListProps) {
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const pillRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     itemRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex, clips]);
 
+  // Move the glass highlight onto the selected row. It jumps into place the
+  // first time and glides from then on.
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    const row = itemRefs.current[selectedIndex];
+    if (!pill || !row) return;
+    pill.style.transform = `translateY(${row.offsetTop}px)`;
+    pill.style.height = `${row.offsetHeight}px`;
+    if (pill.dataset.glide !== "true") {
+      requestAnimationFrame(() => {
+        if (pillRef.current) pillRef.current.dataset.glide = "true";
+      });
+    }
+  }, [selectedIndex, clips]);
+
   if (clips.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-        {query ? (
+      <div className="anim-fade flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
+        {filtered ? (
           <>
-            <p className="text-sm text-zinc-300">No matches for “{query}”</p>
+            <p className="text-sm font-medium text-zinc-200">No clips match these filters</p>
+            <p className="text-xs text-zinc-400">Remove a filter or try another search.</p>
+          </>
+        ) : query ? (
+          <>
+            <p className="text-sm font-medium text-zinc-200">No matches for “{query}”</p>
             <p className="text-xs text-zinc-500">Try fewer or different keywords.</p>
           </>
         ) : (
           <>
-            <p className="text-sm text-zinc-300">Your clipboard history is empty</p>
+            <p className="text-sm font-medium text-zinc-200">Your clipboard history is empty</p>
             <p className="text-xs text-zinc-500">Copy some text or code and it will show up here.</p>
           </>
         )}
@@ -49,7 +72,8 @@ export function HistoryList({
 
   const now = Date.now();
   return (
-    <ul role="listbox" aria-label="Clipboard history" className="scroll-thin h-full overflow-y-auto p-1.5">
+    <ul role="listbox" aria-label="Clipboard history" className="scroll-thin relative h-full overflow-y-auto p-2">
+      <div ref={pillRef} aria-hidden className="glass-pill mx-2" />
       {clips.map((clip, index) => (
         <li
           key={clip.id}
@@ -64,8 +88,8 @@ export function HistoryList({
             else onSelect(index);
           }}
           onDoubleClick={() => onActivate(index)}
-          className={`group flex items-center gap-2.5 rounded-lg px-2 py-1.5 ${
-            index === selectedIndex ? "bg-zinc-800/80 ring-1 ring-inset ring-zinc-700/60" : "hover:bg-zinc-900"
+          className={`glass-hover group flex items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] [--spot-size:220px] ${
+            index === selectedIndex ? "" : "hover:bg-(--glass-fill)"
           }`}
         >
           {markedIds.has(clip.id) ? (
@@ -81,11 +105,6 @@ export function HistoryList({
             <ClipThumb clip={clip} />
           )}
           <HistoryItemText preview={clip.preview} query={query} />
-          {clip.matchKind === "semantic" && (
-            <span title="Semantic match (similar meaning, no exact keywords)" className="shrink-0 text-violet-300/80">
-              <SparkleIcon />
-            </span>
-          )}
           {clip.pinned && (
             <span title="Pinned" className="shrink-0 text-violet-300/80">
               <PinIcon />
@@ -96,7 +115,7 @@ export function HistoryList({
               <LockIcon />
             </span>
           )}
-          <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">{relativeTime(clip.createdAt, now)}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-zinc-300 opacity-0 transition-opacity group-hover:opacity-100 group-aria-selected:opacity-100">{relativeTime(clip.createdAt, now)}</span>
         </li>
       ))}
     </ul>
@@ -106,7 +125,7 @@ export function HistoryList({
 const HistoryItemText = memo(function HistoryItemText({ preview, query }: { preview: string; query: string }) {
   const parts = splitByTerms(preview, query);
   return (
-    <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-zinc-200">
+    <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-200">
       {parts.map((part, i) =>
         i % 2 === 1 ? (
           <mark key={i} className="rounded-sm bg-amber-400/20 text-amber-200">

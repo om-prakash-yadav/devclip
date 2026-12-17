@@ -22,8 +22,6 @@ use crate::bar::{self, MonitorInfo};
 use crate::settings::{self, AiSettings, GeneralSettings};
 use base64::Engine;
 
-use crate::ai::embedder::ModelState;
-use crate::ai::hybrid::{self, MatchKind};
 use crate::clipboard::{secrets, writer};
 use crate::db::queries::{self, ClipRow};
 use crate::error::{AppError, AppResult};
@@ -37,16 +35,6 @@ const HEAD_CHARS: u32 = 600;
 const PREVIEW_CHARS: usize = 200;
 /// Time for focus to return to the previous app before sending Ctrl/Cmd+V.
 const PASTE_DELAY: Duration = Duration::from_millis(150);
-/// Candidates pulled from each retriever before fusion.
-const KEYWORD_CANDIDATES: u32 = 60;
-const SEMANTIC_CANDIDATES: usize = 60;
-/// Minimum cosine similarity for a semantic-only hit. Tuned on MiniLM-L6:
-/// related engineering text scores ~0.3–0.6, unrelated text ~0.0–0.15.
-const MIN_SIMILARITY: f32 = 0.25;
-/// One- and two-letter queries carry too little meaning to embed usefully.
-const MIN_SEMANTIC_QUERY_CHARS: usize = 3;
-
-pub const INDEX_STATUS_EVENT: &str = "index-status";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,8 +46,6 @@ pub struct ClipSummary {
     pub is_sensitive: bool,
     pub created_at: i64,
     pub char_count: i64,
-    /// How the clip matched the query; `None` when listing recent history.
-    pub match_kind: Option<MatchKind>,
     pub pinned: bool,
     /// `text`, `image` or `files`.
     pub kind: String,
@@ -92,7 +78,7 @@ fn png_data_url(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
 }
 
-fn to_summary(row: ClipRow, match_kind: Option<MatchKind>) -> ClipSummary {
+fn to_summary(row: ClipRow) -> ClipSummary {
     let text = if row.is_sensitive { secrets::mask(&row.head) } else { row.head };
     ClipSummary {
         id: row.id,
@@ -101,7 +87,6 @@ fn to_summary(row: ClipRow, match_kind: Option<MatchKind>) -> ClipSummary {
         is_sensitive: row.is_sensitive,
         created_at: row.created_at,
         char_count: row.char_count,
-        match_kind,
         pinned: row.pinned,
         kind: row.kind,
         thumb: row.thumb.as_deref().map(png_data_url),
@@ -128,96 +113,37 @@ fn one_line_preview(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// Hybrid search: FTS5 keyword hits and local-embedding semantic hits,
-/// merged with Reciprocal Rank Fusion. Falls back to substring matching when
-/// neither retriever finds anything, and to keyword-only search while the
-/// embedding model is unavailable (e.g. downloading on first run).
+/// Keyword search over FTS5 (BM25-ranked), falling back to substring
+/// matching when FTS finds nothing (e.g. punctuation-heavy queries).
 #[tauri::command]
 pub async fn search_clips(
     state: State<'_, AppState>,
     query: String,
     limit: Option<u32>,
+    filters: Option<queries::SearchFilters>,
 ) -> AppResult<Vec<ClipSummary>> {
+    use queries::Search;
+    let filters = filters.unwrap_or_default();
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let needle = query.trim().to_owned();
+    let needle = query.trim();
+    let conn = state.db.conn();
 
     if needle.is_empty() {
-        let rows = queries::recent(&state.db.conn(), limit, HEAD_CHARS)?;
-        return Ok(rows.into_iter().map(|row| to_summary(row, None)).collect());
+        let rows = queries::search(&conn, Search::Recent, limit, HEAD_CHARS, &filters)?;
+        return Ok(rows.into_iter().map(to_summary).collect());
     }
 
-    // Embedding the query is CPU work: keep it off the async runtime.
-    let semantic = if needle.chars().count() >= MIN_SEMANTIC_QUERY_CHARS {
-        let embedder = state.embedder.clone();
-        let index = state.index.clone();
-        let query_text = needle.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            embedder
-                .embed_query(&query_text)
-                .map(|vector| index.search(&vector, SEMANTIC_CANDIDATES, MIN_SIMILARITY))
-                .unwrap_or_default()
-        })
-        .await
-        .unwrap_or_else(|err| {
-            log::warn!("semantic search task failed: {err}");
-            Vec::new()
-        })
-    } else {
-        Vec::new()
-    };
-
-    let conn = state.db.conn();
-    let keyword_rows = match queries::build_fts_query(&needle) {
-        Some(fts) => queries::search_fts(&conn, &fts, KEYWORD_CANDIDATES, HEAD_CHARS).unwrap_or_else(|err| {
+    let mut rows = match queries::build_fts_query(needle) {
+        Some(fts) => queries::search(&conn, Search::Ranked(&fts), limit, HEAD_CHARS, &filters).unwrap_or_else(|err| {
             log::warn!("FTS search failed: {err}");
             Vec::new()
         }),
         None => Vec::new(),
     };
-
-    let keyword_ids: Vec<i64> = keyword_rows.iter().map(|row| row.id).collect();
-    let fused = hybrid::fuse(&keyword_ids, &semantic, limit as usize);
-    if fused.is_empty() {
-        let rows = queries::search_like(&conn, &needle, limit, HEAD_CHARS)?;
-        return Ok(rows.into_iter().map(|row| to_summary(row, Some(MatchKind::Keyword))).collect());
+    if rows.is_empty() {
+        rows = queries::search(&conn, Search::Substring(needle), limit, HEAD_CHARS, &filters)?;
     }
-
-    // Semantic-only hits were not loaded by the FTS query; fetch them now.
-    let mut rows: HashMap<i64, ClipRow> = keyword_rows.into_iter().map(|row| (row.id, row)).collect();
-    let missing: Vec<i64> = fused.iter().map(|f| f.id).filter(|id| !rows.contains_key(id)).collect();
-    for row in queries::rows_by_ids(&conn, &missing, HEAD_CHARS)? {
-        rows.insert(row.id, row);
-    }
-
-    // Clips deleted since they were indexed simply drop out here.
-    Ok(fused
-        .into_iter()
-        .filter_map(|f| rows.remove(&f.id).map(|row| to_summary(row, Some(f.kind))))
-        .collect())
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IndexStatus {
-    pub model_state: ModelState,
-    /// Whether the model files are on disk (search works fully offline).
-    pub model_cached: bool,
-    pub indexed: usize,
-    /// Text clips; images and file lists are not indexed.
-    pub total: i64,
-    pub error: Option<String>,
-}
-
-#[tauri::command]
-pub async fn get_index_status(state: State<'_, AppState>) -> AppResult<IndexStatus> {
-    let total = queries::count_indexable(&state.db.conn())?;
-    Ok(IndexStatus {
-        model_state: state.embedder.state(),
-        model_cached: state.embedder.is_cached(),
-        indexed: state.index.len(),
-        total,
-        error: state.embedder.last_error(),
-    })
+    Ok(rows.into_iter().map(to_summary).collect())
 }
 
 #[tauri::command]
@@ -247,9 +173,9 @@ pub async fn get_clip(state: State<'_, AppState>, id: i64, reveal: Option<bool>)
 /// whichever app had focus before the palette opened.
 #[tauri::command]
 pub async fn paste_clip(app: AppHandle, state: State<'_, AppState>, id: i64) -> AppResult<()> {
-    copy_to_clipboard(&state, id)?;
+    let image_sequence = copy_to_clipboard(&state, id)?;
     hide_popups(&app);
-    paste_after_hide();
+    paste_after_hide(image_sequence);
     Ok(())
 }
 
@@ -260,14 +186,18 @@ pub async fn paste_text(app: AppHandle, state: State<'_, AppState>, text: String
     state.writer.write_text(&text)?;
     hide_popups(&app);
     if paste {
-        paste_after_hide();
+        paste_after_hide(None);
     }
     Ok(())
 }
 
-fn paste_after_hide() {
-    thread::spawn(|| {
+fn paste_after_hide(image_sequence: Option<u32>) {
+    thread::spawn(move || {
         thread::sleep(PASTE_DELAY);
+        if image_sequence.is_some() && image_sequence != crate::clipboard::platform::sequence_number() {
+            log::debug!("image replaced before paste");
+            return;
+        }
         if let Err(err) = writer::simulate_paste() {
             log::warn!("could not simulate paste keystroke: {err}");
         }
@@ -283,9 +213,11 @@ pub async fn copy_clip(app: AppHandle, state: State<'_, AppState>, id: i64) -> A
 }
 
 #[tauri::command]
-pub async fn delete_clip(state: State<'_, AppState>, id: i64) -> AppResult<bool> {
+pub async fn delete_clip(app: AppHandle, state: State<'_, AppState>, id: i64) -> AppResult<bool> {
     let deleted = queries::delete(&state.db.conn(), id)?;
-    state.index.remove(&[id]);
+    if deleted {
+        let _ = app.emit(crate::clipboard::watcher::CLIPS_CHANGED_EVENT, ());
+    }
     Ok(deleted)
 }
 
@@ -295,9 +227,11 @@ pub async fn hide_palette(app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-fn copy_to_clipboard(state: &AppState, id: i64) -> AppResult<()> {
+pub(crate) fn copy_to_clipboard(state: &AppState, id: i64) -> AppResult<Option<u32>> {
     let clip = queries::get(&state.db.conn(), id)?.ok_or(AppError::NotFound(id))?;
-    state.writer.write_clip(&clip)
+    state.writer.write_clip(&clip).inspect_err(|err| {
+        log::warn!("could not write {} clip: {err}", clip.kind);
+    })
 }
 
 /// Hide the palette; focus returns to the previous app.
@@ -318,7 +252,7 @@ pub async fn toggle_pin(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
 #[tauri::command]
 pub async fn list_pinned(state: State<'_, AppState>) -> AppResult<Vec<ClipSummary>> {
     let rows = queries::pinned(&state.db.conn(), HEAD_CHARS)?;
-    Ok(rows.into_iter().map(|row| to_summary(row, None)).collect())
+    Ok(rows.into_iter().map(to_summary).collect())
 }
 
 #[tauri::command]
@@ -336,7 +270,6 @@ pub async fn save_general_settings(
     state.set_general_settings(saved.clone());
     // Trim history right away if the limit was lowered.
     let pruned = queries::prune(&state.db.conn(), saved.history_limit)?;
-    state.index.remove(&pruned);
     if !pruned.is_empty() {
         let _ = app.emit(crate::clipboard::watcher::CLIPS_CHANGED_EVENT, ());
     }
@@ -354,11 +287,8 @@ pub async fn list_monitors(app: AppHandle) -> AppResult<Vec<MonitorInfo>> {
 
 /// Open the palette, optionally straight into Settings (used by the bar).
 #[tauri::command]
-pub async fn open_palette(app: AppHandle, settings: Option<bool>) -> AppResult<()> {
-    palette::show(&app);
-    if settings.unwrap_or(false) {
-        let _ = app.emit_to(palette::WINDOW_LABEL, crate::tray::OPEN_SETTINGS_EVENT, ());
-    }
+pub async fn open_palette(app: AppHandle, view: palette::View) -> AppResult<()> {
+    palette::show_view(&app, view);
     Ok(())
 }
 
@@ -372,31 +302,21 @@ pub async fn get_bar_context() -> AppResult<crate::context::ContextSnapshot> {
 
 #[tauri::command]
 pub async fn media_control(command: crate::context::media::MediaCommand) -> AppResult<()> {
-    crate::context::media_command(command);
-    Ok(())
+    crate::context::media_command(command).await.map_err(AppError::Message)
 }
 
 /// Rewrite the text selected in the foreground app with AI and paste the
 /// result over it.
 #[tauri::command]
-pub async fn rewrite_selection(app: AppHandle) -> AppResult<crate::context::rewrite::Outcome> {
+pub async fn rewrite_selection(app: AppHandle, mode: Option<crate::context::rewrite::Mode>) -> AppResult<crate::context::rewrite::Outcome> {
     let selection = crate::context::text_selection();
-    crate::context::rewrite::run(app, selection).await.map_err(AppError::Message)
+    crate::context::rewrite::run(app, selection, mode.unwrap_or_default()).await.map_err(AppError::Message)
 }
 
 #[tauri::command]
 pub async fn cancel_rewrite() -> AppResult<()> {
     crate::context::rewrite::cancel();
     Ok(())
-}
-
-/// Pop the video playing in a browser out into picture-in-picture.
-#[tauri::command]
-pub async fn media_pip() -> AppResult<()> {
-    tauri::async_runtime::spawn_blocking(crate::context::open_pip)
-        .await
-        .map_err(|e| AppError::Message(format!("picture-in-picture failed: {e}")))?
-        .map_err(AppError::Message)
 }
 
 /// Run a quick action on files selected in Explorer. Runs off the async
@@ -475,7 +395,6 @@ pub async fn set_api_key(
 ) -> AppResult<KeySaved> {
     keystore::set_key(provider, &key).map_err(AppError::Message)?;
     let removed = queries::delete_containing(&state.db.conn(), key.trim())?;
-    state.index.remove(&removed);
     if !removed.is_empty() {
         log::info!("purged {} clip(s) containing the saved API key", removed.len());
         let _ = app.emit(crate::clipboard::watcher::CLIPS_CHANGED_EVENT, ());
@@ -543,4 +462,10 @@ mod tests {
         assert_eq!(one_line_preview("abcdef", 3), "abc…");
         assert_eq!(one_line_preview("   ", 10), "");
     }
+}
+
+/// Resolve the requesting window's Windows colour mode.
+#[tauri::command]
+pub async fn get_system_theme(window: tauri::WebviewWindow) -> Option<crate::theme::Theme> {
+    crate::theme::current().for_window(window.label())
 }

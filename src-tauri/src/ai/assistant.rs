@@ -136,16 +136,58 @@ async fn run_inner(app: &AppHandle, request: AiRequest) -> Result<(), String> {
     let mut last_flush = Instant::now();
     let result = client::stream_chat(&state.http, &endpoint, &messages, |text| {
         pending.push_str(text);
-        if last_flush.elapsed() >= FLUSH_INTERVAL {
+        if request.action != AiAction::Excel && last_flush.elapsed() >= FLUSH_INTERVAL {
             emit(app, StreamEvent::Delta { request_id: request.request_id.clone(), text: std::mem::take(&mut pending) });
             last_flush = Instant::now();
         }
     })
     .await;
+    if request.action == AiAction::Excel {
+        result.map_err(|err| friendly_error(err, &endpoint))?;
+        let text = spreadsheet_text(&pending)?;
+        emit(app, StreamEvent::Delta { request_id: request.request_id.clone(), text });
+        return Ok(());
+    }
     if !pending.is_empty() {
         emit(app, StreamEvent::Delta { request_id: request.request_id.clone(), text: pending });
     }
     result.map_err(|err| friendly_error(err, &endpoint))
+}
+
+/// Only expose complete rectangular tables to the clipboard. Cells must not
+/// introduce extra rows, delimiters or executable spreadsheet formulas.
+fn spreadsheet_text(answer: &str) -> Result<String, String> {
+    let raw = answer.trim();
+    let json = raw.strip_prefix("```").and_then(|s| s.strip_suffix("```"))
+        .and_then(|s| s.split_once('\n')).map_or(raw, |(_, body)| body.trim());
+    let invalid = "Couldn't build a complete table. Try fewer clips or a shorter selection.";
+    let rows: Vec<Vec<serde_json::Value>> = serde_json::from_str(json).map_err(|_| invalid)?;
+    if rows.len() < 2 {
+        return Err("No data rows found. Select text containing records or a list.".into());
+    }
+    let width = rows[0].len();
+    if width == 0 || rows.iter().any(|r| r.len() != width) {
+        return Err(invalid.into());
+    }
+    let mut lines = Vec::new();
+    for row in rows {
+        let mut cells = Vec::new();
+        for cell in row {
+            let value = match cell {
+                serde_json::Value::Null => String::new(),
+                serde_json::Value::String(s) => s,
+                serde_json::Value::Number(_) | serde_json::Value::Bool(_) => cell.to_string(),
+                _ => return Err(invalid.into()),
+            };
+            let mut text = value.replace(char::is_control, " ").trim().to_owned();
+            if text.starts_with(['=', '+', '-', '@', '"']) && text.parse::<f64>().is_err() {
+                text.insert(0, '\'');
+            }
+            cells.push(text);
+        }
+        lines.push(cells.join("\t"));
+    }
+    Ok(lines.join("\r\n"))
 }
 
 pub fn friendly_error(err: ChatError, endpoint: &Endpoint) -> String {
@@ -185,6 +227,15 @@ pub fn friendly_error(err: ChatError, endpoint: &Endpoint) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spreadsheet_sanitizes_cells_and_rejects_partial_data() {
+        let raw = r#"[["Item","Cost"],["  =1+2",-5],["a\tb\nc",null]]"#;
+        assert_eq!(spreadsheet_text(raw).unwrap(), "Item\tCost\r\n'=1+2\t-5\r\na b c\t");
+        assert!(spreadsheet_text(r#"[["A","B"],["x"]]"#).is_err());
+        assert!(spreadsheet_text("[]").is_err());
+        assert!(spreadsheet_text("[[").is_err());
+    }
 
     #[test]
     fn plans_the_active_provider() {

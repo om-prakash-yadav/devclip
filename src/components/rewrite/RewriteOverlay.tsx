@@ -19,9 +19,9 @@ interface Run {
   message: string;
 }
 
-/** Stagger between lines, so effects ripple down the selection. */
-const LINE_STAGGER_MS = 70;
-const SPARKS = 9;
+// Keep the last line in sync with the native paste and overlay hide timers.
+const MAX_RIPPLE_MS = 170;
+const SPARK_COLORS = ["#c4b5fd", "#80ebff", "#ffc2ed", "#fff4ce"];
 
 /**
  * Click-through window laid over text being rewritten in another app. The
@@ -82,21 +82,24 @@ function Scene({ run }: { run: Run }) {
       seed = (seed * 9301 + 49297) % 233280;
       return seed / 233280;
     };
-    return Array.from({ length: SPARKS }, (_, i) => {
-      const r = run.rects[i % run.rects.length];
+    const count = Math.min(20, 5 + Math.ceil(union.w / 85) + run.rects.length);
+    return Array.from({ length: count }, (_, i) => {
+      const r = run.rects[Math.floor(i * run.rects.length / count)];
       const top = rand() > 0.5;
-      const angle = rand() * Math.PI * 2;
+      const direction = top ? -1 : 1;
       return {
-        x: r.x + rand() * r.w,
+        x: r.x + ((i * 0.618 + rand() * 0.14) % 1) * r.w,
         y: top ? r.y - 3 : r.y + r.h + 3,
-        size: 7 + rand() * 6,
-        delay: rand() * 1400,
-        dx: Math.cos(angle) * (26 + rand() * 30),
-        dy: Math.sin(angle) * (20 + rand() * 24) - 10,
+        size: i % 3 ? 7 + rand() * 4 : 13 + rand() * 4,
+        delay: rand() * 1550,
+        dx: (rand() - 0.5) * 20,
+        dy: direction * (12 + rand() * 24),
       };
     });
-  }, [run.id, run.rects]);
+  }, [run.id, run.rects, union.w]);
 
+  const working = run.phase === "thinking" || run.phase === "applying";
+  const stagger = Math.min(58, MAX_RIPPLE_MS / Math.max(1, run.rects.length - 1));
   const pillLeft = Math.max(8, Math.min(union.x - 4, window.innerWidth - 320));
   const pillStyle: CSSProperties = run.pillBelow
     ? { left: pillLeft, top: union.y + union.h + 12 }
@@ -115,13 +118,15 @@ function Scene({ run }: { run: Run }) {
               top: r.y - 2,
               width: r.w + 6,
               height: r.h + 4,
-              "--d": `${i * LINE_STAGGER_MS}ms`,
+              "--d": `${i * stagger}ms`,
             } as CSSProperties
           }
-        />
+        >
+          {working && <span className="rw-comet" aria-hidden />}
+        </div>
       ))}
 
-      {(run.phase === "thinking" || run.phase === "applying" || run.phase === "done") &&
+      {(working || run.phase === "done") &&
         sparks.map((s, i) => (
           <Sparkle
             key={i}
@@ -132,7 +137,8 @@ function Scene({ run }: { run: Run }) {
                 top: s.y - s.size / 2,
                 width: s.size,
                 height: s.size,
-                "--delay": `${run.phase === "done" ? i * 25 : s.delay}ms`,
+                color: SPARK_COLORS[i % SPARK_COLORS.length],
+                "--delay": `${run.phase === "done" ? i * 12 : -s.delay}ms`,
                 "--dx": `${s.dx}px`,
                 "--dy": `${s.dy}px`,
               } as CSSProperties
@@ -140,7 +146,7 @@ function Scene({ run }: { run: Run }) {
           />
         ))}
 
-      <div className="rw-pill" data-phase={run.phase} style={pillStyle}>
+      <div className="rw-pill" data-streaming={!!run.stream} data-phase={run.phase} style={pillStyle}>
         <PillContent run={run} />
       </div>
     </div>
@@ -164,7 +170,7 @@ function PillContent({ run }: { run: Run }) {
               .
             </span>
           </span>
-          {tail && <span className="rw-ticker min-w-0 truncate text-zinc-400">{tail}</span>}
+          {tail && <span className="rw-ticker min-w-0 text-zinc-400"><span>{tail}</span></span>}
         </>
       );
     }
@@ -178,7 +184,7 @@ function PillContent({ run }: { run: Run }) {
     case "done":
       return (
         <>
-          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+          <Check className="rw-check h-3.5 w-3.5 shrink-0" />
           <span className="font-medium text-zinc-100">Rewritten</span>
           <span className="text-zinc-500">·</span>
           <span className="text-zinc-400">Ctrl+Z to undo</span>
@@ -187,7 +193,7 @@ function PillContent({ run }: { run: Run }) {
     case "unchanged":
       return (
         <>
-          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+          <Check className="rw-check h-3.5 w-3.5 shrink-0" />
           <span className="font-medium text-zinc-100">Looks good</span>
           <span className="text-zinc-400">— nothing to change</span>
         </>

@@ -21,8 +21,8 @@ pub struct MediaState {
     pub position_ms: Option<u64>,
     pub duration_ms: Option<u64>,
     pub can_seek: bool,
-    /// Playing in a browser whose video can be popped out (see `pip`).
-    pub can_pip: bool,
+    /// Playback speed in thousandths, e.g. 1500 means 1.5×.
+    pub rate_milli: u32,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -58,13 +58,13 @@ pub fn needs_update(prev: Option<&MediaState>, next: Option<&MediaState>, elapse
         && a.thumb == b.thumb
         && a.duration_ms == b.duration_ms
         && a.can_seek == b.can_seek
-        && a.can_pip == b.can_pip;
+        && a.rate_milli == b.rate_milli;
     if !same_rest {
         return true;
     }
     match (a.position_ms, b.position_ms) {
         (Some(p), Some(q)) => {
-            let mut expected = if a.playing { p + elapsed_ms } else { p };
+            let mut expected = if a.playing { p.saturating_add(elapsed_ms.saturating_mul(a.rate_milli as u64) / 1000) } else { p };
             if let Some(d) = a.duration_ms {
                 expected = expected.min(d);
             }
@@ -131,7 +131,7 @@ pub mod imp {
 
     /// (position, duration) in ms. Players report the position as of their
     /// last update, so while playing the time since then is added.
-    fn timeline(session: &Session, playing: bool) -> (Option<u64>, Option<u64>) {
+    fn timeline(session: &Session, playing: bool, rate_milli: u32) -> (Option<u64>, Option<u64>) {
         let Ok(tl) = session.GetTimelineProperties() else { return (None, None) };
         let (Ok(start), Ok(end), Ok(pos)) = (tl.StartTime(), tl.EndTime(), tl.Position()) else {
             return (None, None);
@@ -144,7 +144,7 @@ pub mod imp {
         if playing {
             let updated: DateTime = tl.LastUpdatedTime().unwrap_or_default();
             if updated.UniversalTime > 0 {
-                position += (now_ticks() - updated.UniversalTime).max(0);
+                position = position.saturating_add((now_ticks() - updated.UniversalTime).max(0).saturating_mul(rate_milli as i64) / 1000);
             }
         }
         let position = position.clamp(0, length);
@@ -153,8 +153,8 @@ pub mod imp {
 
     pub struct Media {
         manager: Option<Manager>,
-        /// (title, artist) → cached thumbnail, so art is fetched once per track.
-        thumb_key: (String, String),
+        /// (app, title, artist) → cached thumbnail, so art is fetched once per track.
+        thumb_key: (String, String, String),
         thumb: Option<String>,
     }
 
@@ -192,24 +192,26 @@ pub mod imp {
             let controls = info.Controls()?;
             let playing = info.PlaybackStatus()? == Status::Playing;
 
-            let (position_ms, duration_ms) = timeline(session, playing);
-
-            let key = (title.clone(), artist.clone());
+            let rate_milli = info.PlaybackRate().and_then(|v| v.Value()).ok()
+                .filter(|rate| rate.is_finite() && *rate > 0.0 && *rate <= 16.0)
+                .map(|rate| (rate * 1000.0).round() as u32).unwrap_or(1000);
+            let (position_ms, duration_ms) = timeline(session, playing, rate_milli);
+            let app = app_name(&session.SourceAppUserModelId()?.to_string());
+            let key = (app.clone(), title.clone(), artist.clone());
             if key != self.thumb_key {
                 self.thumb_key = key;
                 self.thumb = props.Thumbnail().ok().and_then(|r| read_thumb(&r).ok().flatten());
             }
 
-            let app = app_name(&session.SourceAppUserModelId()?.to_string());
             Ok(MediaState {
-                can_pip: crate::context::pip::supported(&app),
+                rate_milli,
                 app,
                 title,
                 artist,
                 playing,
                 can_previous: controls.IsPreviousEnabled()?,
                 can_next: controls.IsNextEnabled()?,
-                can_play_pause: controls.IsPlayPauseToggleEnabled()? || controls.IsPlayEnabled()? || controls.IsPauseEnabled()?,
+                can_play_pause: controls.IsPlayPauseToggleEnabled()? || if playing { controls.IsPauseEnabled()? } else { controls.IsPlayEnabled()? },
                 thumb: self.thumb.clone(),
                 can_seek: duration_ms.is_some() && controls.IsPlaybackPositionEnabled()?,
                 position_ms,
@@ -217,24 +219,38 @@ pub mod imp {
             })
         }
 
-        pub fn command(&mut self, command: MediaCommand) {
-            let Some(session) = self.session() else { return };
+        pub fn command(&mut self, command: MediaCommand) -> Result<(), String> {
+            let session = self.session().ok_or("No active player.")?;
             let op = match command {
-                MediaCommand::PlayPause => session.TryTogglePlayPauseAsync(),
+                MediaCommand::PlayPause => {
+                    let info = session.GetPlaybackInfo().map_err(|_| "Playback unavailable.")?;
+                    let controls = info.Controls().map_err(|_| "Controls unavailable.")?;
+                    if controls.IsPlayPauseToggleEnabled().unwrap_or(false) {
+                        session.TryTogglePlayPauseAsync()
+                    } else if info.PlaybackStatus().ok() == Some(Status::Playing) {
+                        session.TryPauseAsync()
+                    } else {
+                        session.TryPlayAsync()
+                    }
+                }
                 MediaCommand::Next => session.TrySkipNextAsync(),
                 MediaCommand::Previous => session.TrySkipPreviousAsync(),
                 MediaCommand::Seek(ms) => {
-                    let start = session
-                        .GetTimelineProperties()
-                        .and_then(|tl| tl.StartTime())
-                        .map(|t| t.Duration)
-                        .unwrap_or(0);
-                    let ms = i64::try_from(ms).unwrap_or(i64::MAX / TICKS_PER_MS);
-                    session.TryChangePlaybackPositionAsync(start + ms * TICKS_PER_MS)
+                    let tl = session.GetTimelineProperties().map_err(|_| "Timeline unavailable.")?;
+                    let start = tl.StartTime().map_err(|_| "Timeline unavailable.")?.Duration;
+                    let end = tl.EndTime().map_err(|_| "Timeline unavailable.")?.Duration;
+                    if end <= start { return Err("This track cannot be scrubbed.".into()); }
+                    let ticks = ms.saturating_mul(TICKS_PER_MS as u64).min(i64::MAX as u64) as i64;
+                    session.TryChangePlaybackPositionAsync(start.saturating_add(ticks).min(end))
                 }
             };
-            if let Err(err) = op.and_then(|op| op.join()) {
-                log::warn!("media command {command:?} failed: {err}");
+            match op.and_then(|op| op.join()) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("This player declined the control.".into()),
+                Err(err) => {
+                    log::warn!("media command {command:?} failed: {err}");
+                    Err("Could not control playback.".into())
+                }
             }
         }
     }
@@ -271,7 +287,7 @@ pub mod imp {
         pub fn state(&mut self) -> Option<MediaState> {
             None
         }
-        pub fn command(&mut self, _: MediaCommand) {}
+        pub fn command(&mut self, _: MediaCommand) -> Result<(), String> { Err("Media controls unavailable.".into()) }
     }
 }
 
@@ -292,7 +308,7 @@ mod tests {
             position_ms: Some(position_ms),
             duration_ms: Some(200_000),
             can_seek: true,
-            can_pip: false,
+            rate_milli: 1000,
         }
     }
 
@@ -311,6 +327,17 @@ mod tests {
         assert!(needs_update(Some(&state(true, 10_000)), Some(&skipped), 1_000));
         assert!(needs_update(None, Some(&state(true, 0)), 0));
         assert!(!needs_update(None, None, 0));
+    }
+
+    #[test]
+    fn playback_speed_changes_and_drift() {
+        let mut fast = state(true, 1000);
+        let normal = fast.clone();
+        fast.rate_milli = 1500;
+        assert!(needs_update(Some(&normal), Some(&fast), 0));
+        let mut later = fast.clone();
+        later.position_ms = Some(16000);
+        assert!(!needs_update(Some(&fast), Some(&later), 10000));
     }
 
     #[test]

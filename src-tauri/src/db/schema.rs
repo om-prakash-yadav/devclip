@@ -59,7 +59,32 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE clips ADD COLUMN thumb BLOB;
     CREATE INDEX idx_clips_pinned ON clips(created_at DESC) WHERE pinned = 1;
     "#,
+    // v5 — semantic search was removed; drop the stored embeddings.
+    r#"
+    ALTER TABLE clips DROP COLUMN embedding;
+    ALTER TABLE clips DROP COLUMN embedding_model;
+    "#,
+    // v6 — refresh saved text categories once, without changing clip IDs or recency.
+    "CREATE INDEX idx_clips_type_date ON clips(content_type, created_at DESC);",
 ];
+
+fn reclassify(conn: &Connection) -> rusqlite::Result<()> {
+    let mut read = conn.prepare("SELECT id, content, content_type FROM clips WHERE kind = 'text' ORDER BY id")?;
+    let mut rows = read.query([])?;
+    let mut changes = Vec::new();
+    while let Some(row) = rows.next()? {
+        let text = row.get::<_, String>(1)?;
+        let category = crate::clipboard::classifier::classify(&text).as_str();
+        if category != row.get::<_, String>(2)? {
+            changes.push((row.get::<_, i64>(0)?, category));
+        }
+    }
+    let mut update = conn.prepare("UPDATE clips SET content_type = ?1 WHERE id = ?2")?;
+    for (id, category) in changes {
+        update.execute(rusqlite::params![category, id])?;
+    }
+    Ok(())
+}
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -70,9 +95,33 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         }
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(sql)?;
+        if version == 6 {
+            reclassify(&tx)?;
+        }
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
         log::info!("database migrated to schema v{version}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrade_only_changes_text_labels() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..5] { conn.execute_batch(sql).unwrap(); }
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        conn.execute_batch("INSERT INTO clips (id, content, hash, content_type, kind, created_at, pinned, is_sensitive)
+            VALUES (1, 'user@example.org', 'h1', 'plain_text', 'text', 123, 1, 1),
+                   (2, '/home/user/doc', 'h2', 'files', 'files', 456, 0, 0);").unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let count: i64 = conn.query_row("SELECT count(*) FROM clips WHERE
+          (id=1 AND content='user@example.org' AND content_type='email' AND pinned=1 AND is_sensitive=1 AND created_at=123)
+          OR (id=2 AND content_type='files')", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 2);
+    }
 }

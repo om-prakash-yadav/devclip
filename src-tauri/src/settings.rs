@@ -91,7 +91,7 @@ pub fn save_ai(conn: &Connection, settings: &AiSettings) -> Result<AiSettings, S
     Ok(cleaned)
 }
 
-fn load_raw(conn: &Connection, key: &str) -> Option<String> {
+pub(crate) fn load_raw(conn: &Connection, key: &str) -> Option<String> {
     conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0))
         .optional()
         .unwrap_or_else(|err| {
@@ -202,7 +202,7 @@ fn load_json<T: for<'de> Deserialize<'de> + Default>(conn: &Connection, key: &st
         .unwrap_or_default()
 }
 
-fn save_json<T: Serialize>(conn: &Connection, key: &str, value: &T) -> Result<(), String> {
+pub(crate) fn save_json<T: Serialize>(conn: &Connection, key: &str, value: &T) -> Result<(), String> {
     let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO settings (key, value) VALUES (?1, ?2)
