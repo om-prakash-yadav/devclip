@@ -6,7 +6,11 @@
 
 [Download for Windows x64](https://github.com/om-prakash-yadav/devclip/releases/latest/download/DevClip-Setup.exe) · [Interactive tour](https://devclip-two.vercel.app/) · [MSI & checksums](https://github.com/om-prakash-yadav/devclip/releases/latest) · [Report an issue](https://github.com/om-prakash-yadav/devclip/issues)
 
-[![DevClip with a clipboard bar, sample clips and a flowering tree in Focus Grove](docs/images/devclip.svg)](https://devclip-two.vercel.app/)
+[![Ask screen preview with a selected coding challenge and the Solve code controls](docs/images/ask-screen.png)](https://devclip-two.vercel.app/#screen)
+
+**[Try Ask screen in your browser](https://devclip-two.vercel.app/#screen)** · [See quick paste](https://devclip-two.vercel.app/#paste)
+
+*Preview from the interactive tour. Ask screen and the redesigned tooltips are in development and are not included in v0.2.1 or its source tag.*
 
 [Get started](#get-started) · [Features](#features) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build](#build-from-source)
 
@@ -29,6 +33,7 @@ The clipboard, image tools and focus timer work without an account. If another a
 | Reuse an older clip | Search text, code, URLs, colors, images and file lists. Pin frequently used items. Sensitive previews stay hidden. |
 | Edit a message | Select text in a supported editable field. Choose **Rewrite** to fix grammar, shorten a message, adjust its tone or turn it into bullet points. |
 | Work with several clips | Mark clips and press **Tab** to summarize, draft replies, extract tasks, translate, create a table, compare versions or ask a question. Developer actions include error explanations, SQL formatting and JSON to TypeScript or Zod. |
+| Ask about your screen (development build) | Click the sparkle inside the four corners on the bar. Use **Full screen** or drag over part of the frozen display. Choose **Explain**, **Solve code** or **Read text**, review the preview and select **Ask Groq**. |
 | Prepare screenshots | Select files in Explorer and choose **Image tools**. Resize with the slider, export to 14 formats including PNG, WebP and AVIF, or make a PDF. New files are saved alongside the originals. |
 | Protect time for focused work | Open **Focus Grove** from the sprout icon. Start a 5, 15, 25 or 50 minute timer. Pause and resume as needed. Each completed session adds a flowering tree and its minutes to today's totals. |
 | Keep track of meetings | Open **Events** for your agenda and upcoming reminders. Connect [Google Calendar (beta)](docs/google-calendar.md) from Settings. |
@@ -36,6 +41,21 @@ The clipboard, image tools and focus timer work without an account. If another a
 | Make the bar fit your desktop | Choose a monitor, edge and size in **Settings → Bar**. The bar follows Windows taskbar colors. The clipboard and other panels follow the app color mode. |
 
 [Try the interactive demos](https://devclip-two.vercel.app/#features) with sample content.
+
+### Ask screen on Windows
+
+**Feature preview** · The [interactive tour](https://devclip-two.vercel.app/#screen) uses the desktop UI with a simulated screen and scripted replies. Try it without a key or screen access.
+
+| Find the tool | Check the answer |
+| --- | --- |
+| [![Ask screen tooltip above the sparkle on the DevClip bar](docs/images/hover.png)](docs/images/hover.png) | [![Expanded Python answer with a worked example and Copy code](docs/images/solution.png)](docs/images/solution.png) |
+| Hover over an icon for its name, helpful details and available shortcuts. Move to the next icon for a faster preview. | Expand a response to read the reasoning, check the example and copy a single code block. |
+
+**In the development build**
+
+Use the Groq key saved in **Settings → AI**. Screen questions use a supported [Groq vision model](https://console.groq.com/docs/vision) independently of your normal writing model. The capture covers the monitor with the bar. To inspect something on another display, move the bar there in Settings.
+
+For a programming exercise, select the statement, constraints and examples together. **Solve code** lets you choose a language. **Explain** also recognizes coding problems automatically. Use **Expand** for longer answers and **Copy code** to copy one block. Check generated solutions before running them. **Esc** cancels selection, exits an enlarged view or closes the capture.
 
 ## Shortcuts
 
@@ -59,7 +79,9 @@ The clipboard, image tools and focus timer work without an account. If another a
 
 **Sensitive content** can still be stored in the database. Masking a preview does not encrypt the original. Secret detection can miss values. Use the tray menu to pause capture before handling private information.
 
-**Optional AI** uses a key you add in **Settings → AI** for Groq, OpenAI, Anthropic, Gemini or OpenRouter. Keys are stored in Windows Credential Manager. AI actions send the relevant content to the selected provider. Recognized secrets are masked by default. Check the input before choosing to send unmasked text. Provider charges may apply.
+**Optional AI** uses a key you add in **Settings → AI** for Groq, OpenAI, Anthropic, Gemini or OpenRouter. Keys are stored in Windows Credential Manager. AI actions send the relevant content to the selected provider. Recognized secrets in clipboard text are masked by default. Check the input before choosing to send unmasked text. Provider charges may apply.
+
+**Ask screen** holds the capture in memory. Only when you submit does DevClip send the preview image and prompt to Groq. Screenshot text and custom questions do not have automatic secret masking. Enlarge the preview and crop out private details before submitting. Closing the window discards the local capture. Stopping a request cannot recall content already sent. The screenshot is not copied to clipboard history. Answers you explicitly copy can enter history.
 
 **Google Calendar (beta)** is optional. In the official v0.2.1 Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
 
