@@ -212,7 +212,7 @@ export function SettingsModal({ onClose, onNotify, initialPage = "general" }: Se
               <button
                 type="button"
                 aria-label="Close settings"
-                title="Close (Esc)"
+                data-tip="Close (Esc)"
                 onClick={onClose}
                 className="glass-hover glass-lift flex h-8 w-8 items-center justify-center rounded-full text-zinc-300 hover:bg-(--glass-fill-hover) active:bg-(--glass-fill-press)"
               >

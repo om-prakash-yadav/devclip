@@ -26,7 +26,7 @@ export function TypeGlyph({ type, tooltip = true }: { type: ContentType; tooltip
   const style = STYLES[type] ?? STYLES.plain_text;
   return (
     <span
-      title={tooltip ? style.label : undefined}
+      data-tip={tooltip ? style.label : undefined}
       className={`inline-flex h-6 w-9 shrink-0 items-center justify-center rounded-[7px] font-sans text-[10px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] ring-1 ring-inset ${style.className}`}
     >
       {style.short}

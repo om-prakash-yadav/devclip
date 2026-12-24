@@ -76,7 +76,8 @@ mod imp {
         IUIAutomationTextPattern, IUIAutomationValuePattern, UIA_EditControlTypeId, UIA_LegacyIAccessiblePatternId,
         UIA_TextPatternId, UIA_ValuePatternId,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
     use std::cell::RefCell;
     use std::time::{Duration, Instant};
@@ -177,6 +178,13 @@ mod imp {
         /// The editable selection in the foreground app, if any. DevClip's
         /// own windows are ignored.
         pub fn read(&self) -> Option<Selection> {
+            let foreground = unsafe { GetForegroundWindow() };
+            let selection = self.read_automation().or_else(|| classic_selection(&self.automation, foreground))?;
+            (selection.window == foreground.0 as isize && unsafe { GetForegroundWindow() } == foreground)
+                .then_some(selection)
+        }
+
+        fn read_automation(&self) -> Option<Selection> {
             // SAFETY: plain Win32 / UI Automation queries; any of them may
             // fail when the app changes underneath, which yields `None`.
             unsafe {
@@ -377,6 +385,98 @@ mod imp {
                 }
             }
             element.CurrentControlType().map(|t| t == UIA_EditControlTypeId).unwrap_or(false)
+        }
+    }
+
+    // Classic Notepad and other Win32 EDIT controls may lack UIA TextPattern.
+    // Never simulate Copy or change focus while polling.
+    fn classic_selection(automation: &IUIAutomation, fg: HWND) -> Option<Selection> {
+        unsafe {
+            if fg.is_invalid() { return None; }
+            let mut pid = 0;
+            let tid = GetWindowThreadProcessId(fg, Some(&mut pid));
+            if tid == 0 || pid == std::process::id() { return None; }
+            let focus = || {
+                let mut info = GUITHREADINFO {
+                    cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                    ..Default::default()
+                };
+                GetGUIThreadInfo(tid, &mut info).ok()?;
+                let field = info.hwndFocus;
+                (info.hwndActive == fg && !field.is_invalid() && GetAncestor(field, GA_ROOT) == fg
+                    && GetWindowThreadProcessId(field, None) == tid).then_some(field)
+            };
+            let field = focus()?;
+            if !is_classic_edit(field) { return None; }
+            let el = automation.ElementFromHandle(field).ok()?;
+            if el.CurrentIsPassword().ok()?.as_bool() || !el.CurrentIsEnabled().ok()?.as_bool()
+                || !editable(&el) {
+                return None;
+            }
+            let text = edit_text(field)?;
+            if focus()? != field { return None; }
+            let mut r = Default::default();
+            GetWindowRect(field, &mut r).ok()?;
+            Some(Selection {
+                text, window: fg.0 as isize,
+                rects: vec![ScreenRect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }],
+            })
+        }
+    }
+
+    fn is_classic_edit(field: HWND) -> bool {
+        let mut class = [0u16; 16];
+        let len = unsafe { GetClassNameW(field, &mut class) };
+        String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case("edit")
+    }
+
+    fn edit_text(field: HWND) -> Option<String> {
+        const EM_GETSEL: u32 = 0x00b0;
+        const EM_GETPASSWORDCHAR: u32 = 0x00d2;
+        // Only system messages below WM_USER, marshalled by Windows. Bound
+        // waits for unresponsive apps and allocation for large documents.
+        unsafe {
+            if !is_classic_edit(field) { return None; }
+            let style = GetWindowLongW(field, GWL_STYLE);
+            if style == 0 || style & (ES_PASSWORD | ES_READONLY | WS_DISABLED.0 as i32) != 0 {
+                return None;
+            }
+            let send = |msg, w, l| {
+                let mut result = 0;
+                (SendMessageTimeoutW(field, msg, WPARAM(w), LPARAM(l), SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+                    75, Some(&mut result)).0 != 0).then_some(result)
+            };
+            let range = || {
+                let (mut start, mut end) = (0u32, 0u32);
+                send(EM_GETSEL, &mut start as *mut _ as usize, &mut end as *mut _ as isize)?;
+                (start < end && end <= 1_048_576).then_some((start as usize, end as usize))
+            };
+            let (start, end) = range()?;
+            if send(EM_GETPASSWORDCHAR, 0, 0)? != 0 { return None; }
+            let mut buf = vec![0u16; end + 1];
+            if send(WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize)? != end || range()? != (start, end) {
+                return None;
+            }
+            let text: String = String::from_utf16(&buf[start..end]).ok()?.chars().take(MAX_CHARS + 1).collect();
+            (!text.trim().is_empty()).then_some(text)
+        }
+    }
+
+    #[test]
+    fn classic_edit_selection_uses_utf16_and_skips_protected_fields() {
+        use windows::core::w;
+        const EM_SETSEL: u32 = 0x00b1;
+        unsafe {
+            for style in [0, ES_PASSWORD, ES_READONLY, WS_DISABLED.0 as i32] {
+                let field = CreateWindowExW(Default::default(), w!("EDIT"), w!("a🙂hello!"),
+                    WS_POPUP | WINDOW_STYLE(style as u32), 0, 0, 180, 30, None, None, None, None).unwrap();
+                let empty = edit_text(field);
+                SendMessageW(field, EM_SETSEL, Some(WPARAM(3)), Some(LPARAM(8)));
+                let selected = edit_text(field);
+                DestroyWindow(field).unwrap();
+                assert_eq!(empty, None);
+                assert_eq!(selected.as_deref(), (style == 0).then_some("hello"));
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "devclip"
-version = "0.2.1"
+version = "0.2.2"
 description = "DevClip — local-first AI engineering clipboard"
 edition = "2021"
 rust-version = "1.80"

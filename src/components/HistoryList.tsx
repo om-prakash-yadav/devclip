@@ -94,7 +94,7 @@ export function HistoryList({
         >
           {markedIds.has(clip.id) ? (
             <span
-              title="Marked for AI actions"
+              data-tip="Marked for AI actions"
               className="inline-flex h-6 w-9 shrink-0 items-center justify-center rounded-md bg-violet-400/15 text-violet-200 ring-1 ring-inset ring-violet-400/40"
             >
               <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -106,12 +106,12 @@ export function HistoryList({
           )}
           <HistoryItemText preview={clip.preview} query={query} />
           {clip.pinned && (
-            <span title="Pinned" className="shrink-0 text-violet-300/80">
+            <span data-tip="Pinned" className="shrink-0 text-violet-300/80">
               <PinIcon />
             </span>
           )}
           {clip.isSensitive && (
-            <span title="Contains secrets (masked)" className="shrink-0 text-amber-400/90">
+            <span data-tip="Contains secrets (masked)" className="shrink-0 text-amber-400/90">
               <LockIcon />
             </span>
           )}

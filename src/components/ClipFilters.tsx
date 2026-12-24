@@ -29,7 +29,7 @@ export function FilterMenu({ menuRef, value, onChange, focusSearch }: Props & {
   }
   return (
     <>
-      <button popoverTarget="clip-filters" className="filter-trigger glass-hover" title="Filter clipboard (Ctrl+F)"
+      <button popoverTarget="clip-filters" className="filter-trigger glass-hover" data-tip="Filter clipboard (Ctrl+F)"
         aria-label={count ? "Filters, " + count + " active" : "Filters"} data-active={count > 0}>
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
           <path d="M2 5h4m4 0h8M2 15h8m4 0h4" /><circle cx="8" cy="5" r="2" /><circle cx="12" cy="15" r="2" />

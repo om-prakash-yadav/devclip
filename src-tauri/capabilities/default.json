@@ -4,6 +4,7 @@
   "description": "Permissions for the DevClip palette, bar and rewrite overlay windows",
   "windows": [
     "main",
+    "screen",
     "bar",
     "reminder",
     "rewrite",

@@ -118,7 +118,7 @@ function FileList({ paths }: { paths: string[] }) {
         return (
           <li key={path} className="glass-panel glass-hover flex flex-col rounded-xl px-3.5 py-2.5">
             <span className="text-[13px] text-zinc-100">{name}</span>
-            <span className="truncate font-sans text-[12px] text-zinc-500" title={path}>
+            <span className="truncate font-sans text-[12px] text-zinc-500" data-tip={path}>
               {path}
             </span>
           </li>
@@ -187,7 +187,7 @@ function Metadata({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            title={revealed ? "Hide (Alt+R)" : "Reveal (Alt+R)"}
+            data-tip={revealed ? "Hide (Alt+R)" : "Reveal (Alt+R)"}
             onClick={onToggleReveal}
             className="glass-hover glass-lift flex items-center gap-1 rounded-lg px-2 py-0.5 text-amber-200 hover:bg-amber-400/10"
           >

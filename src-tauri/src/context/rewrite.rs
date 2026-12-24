@@ -169,10 +169,7 @@ pub async fn run(app: AppHandle, selection: Option<Selection>, mode: Mode) -> Re
         let conn = state.db.conn();
         settings::load_ai(&conn)
     };
-    let key = keystore::get_key(ai.provider).unwrap_or_else(|err| {
-        log::error!("{err}");
-        None
-    });
+    let key = keystore::get_key(ai.provider)?;
     let endpoint = assistant::plan(&ai, key)?;
 
     let id = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;

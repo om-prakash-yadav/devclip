@@ -76,6 +76,7 @@ export function BarApp() {
   const [media, setMedia] = useState<MediaState | null>(null);
   const [text, setText] = useState<TextSelectionInfo | null>(null);
   const [rewriting, setRewriting] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const [running, setRunning] = useState<ActionId | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -169,6 +170,7 @@ export function BarApp() {
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
+      data-bar-edge={layout.edge}
       data-size={layout.size}
       data-images={imageOnly || undefined}
       className={`fluent-bar flex h-full w-full overflow-hidden border-(--glass-rim) bg-(--glass-tint) ${gradient} from-(--glass-sheen) to-transparent font-sans text-zinc-300 ${edgeLine} ${
@@ -187,7 +189,7 @@ export function BarApp() {
             className={`anim-rise flex min-w-0 items-center gap-2 rounded-lg px-2.5 ${m.control} ${
               toast.tone === "ok" ? "bg-emerald-400/10 text-emerald-200" : "bg-rose-400/10 text-rose-200"
             }`}
-            title={toast.text}
+            data-tip={toast.text}
           >
             <span className="shrink-0">{toast.tone === "ok" ? "✓" : "!"}</span>
             {horizontal && <span className="truncate">{toast.text}</span>}
@@ -198,7 +200,7 @@ export function BarApp() {
               <span
                 key={`sel-${items.length}`}
                 className={`anim-rise flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-400/10 px-2.5 font-medium text-sky-200 ${m.control}`}
-                title={items.map((i) => i.name).join("\n")}
+                data-tip={items.map((i) => i.name).join("\n")}
               >
                 <FolderIcon className={m.icon} />
                 {describe(items)}
@@ -208,7 +210,8 @@ export function BarApp() {
               <button
                 key={a.id}
                 type="button"
-                title={imageOnly ? "Image tools · " + describe(items) : a.label}
+                aria-label={a.label}
+                data-tip={imageOnly ? "Image tools · " + describe(items) : a.label}
                 disabled={running !== null}
                 onClick={() => void run(a.id, items)}
                 style={{ animationDelay: `${i * 35}ms` }}
@@ -237,6 +240,17 @@ export function BarApp() {
         ) : null}
       </div>
 
+      <IconButton title="Ask screen · Full screen or select area" className={m.control} disabled={capturing}
+        onClick={() => {
+          setCapturing(true);
+          void invoke("open_screen").catch(err => showToast("error", errorMessage(err)))
+            .finally(() => setCapturing(false));
+        }}>
+        <svg viewBox="0 0 24 24" className={m.icon} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>
+          <path d="m12 6 1.6 4.4L18 12l-4.4 1.6L12 18l-1.6-4.4L6 12l4.4-1.6Z"/>
+        </svg>
+      </IconButton>
       <FocusButton horizontal={horizontal} control={m.control} showToast={showToast} />
       <EventsButton horizontal={horizontal} labels={m.labels} control={m.control} />
 
@@ -441,7 +455,8 @@ function RewriteButton({
     <>
     <button
       type="button"
-      title={title}
+      aria-label={title}
+      data-tip={title}
       disabled={tooLong}
       onClick={() => { setExpanded(false); onClick("polish"); }}
       className={`glass-hover glass-lift anim-rise group relative flex shrink-0 items-center gap-1.5 overflow-hidden rounded-lg px-2.5 font-medium text-violet-100 shadow-[inset_0_1px_0_var(--glass-rim-hi)] ring-1 ring-inset disabled:opacity-40 ${
@@ -469,7 +484,7 @@ function RewriteButton({
         type="button"
         aria-expanded={expanded}
         aria-label="More writing tools"
-        title="More writing tools"
+        data-tip={expanded ? "Hide writing tools" : "More writing tools"}
         onClick={() => setExpanded(!expanded)}
         className={`glass-hover glass-lift aspect-square shrink-0 rounded-lg text-zinc-200 hover:bg-(--glass-fill-hover) ${m.control}`}
       >
@@ -480,7 +495,7 @@ function RewriteButton({
       <button
         type="button"
         key={mode}
-        title={label + " - replace selected text using AI"}
+        data-tip={label} data-tip-detail="Replace selected text using AI"
         aria-label={label}
         onClick={() => { setExpanded(false); onClick(mode); }}
         className={`glass-hover glass-panel anim-rise shrink-0 rounded-lg text-zinc-100 ${m.control} ${horizontal && m.labels ? "px-2" : "aspect-square"}`}
@@ -515,13 +530,13 @@ function MediaControls({
   return (
     <div role="group" aria-label={"Now playing · " + label}
       className={`media-panel anim-rise flex shrink-0 items-center ${horizontal ? "flex-row" : "flex-col"}`}>
-      <span className={`media-art ${m.art}`} title={label}>
+      <span className={`media-art ${m.art}`} data-tip={label}>
         {media.thumb ? (
           <img key={title} src={media.thumb} alt="" draggable={false} className="anim-fade size-full object-cover" />
         ) : <NoteIcon className="size-3.5" />}
       </span>
       {horizontal && (
-        <div className="media-caption" title={label}>
+        <div className="media-caption" data-tip={label}>
           {timeline ? (
             <Timeline key={JSON.stringify([media.app, title, media.artist, media.durationMs])}
               media={media} onError={onError} />
@@ -680,7 +695,8 @@ function IconButton({
   return (
     <button
       type="button"
-      title={title}
+      data-tip={title.split(" · ")[0]}
+      data-tip-detail={title.split(" · ")[1]}
       aria-label={title}
       onClick={onClick}
       disabled={disabled}

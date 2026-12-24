@@ -147,7 +147,7 @@ export function CalendarPage() {
         <SettingGroup title="Next 7 days">
           {events.map((e) => (
             <div key={e.id} className="settings-card flex items-center gap-3 rounded-xl px-4 py-3">
-              <div className="min-w-0 flex-1"><p title={e.title} className="truncate">{e.title}</p><p className="truncate text-xs text-zinc-300">{e.calendar}</p></div>
+              <div className="min-w-0 flex-1"><p data-tip={e.title} className="truncate">{e.title}</p><p className="truncate text-xs text-zinc-300">{e.calendar}</p></div>
               <span className="text-xs text-zinc-300">{eventTime(e)}</span>
             </div>
           ))}
@@ -199,7 +199,7 @@ export function EventsButton({ horizontal, labels, control }: { horizontal: bool
   const next = status?.events[0];
   const title = next ? eventTime(next) + " · " + next.title : "Events";
   return (
-    <button type="button" title={title} aria-label={"Events · " + title}
+    <button type="button" data-tip="Events" data-tip-detail={next ? title : undefined} aria-label={next ? "Events · " + title : title}
       onClick={() => void api.openPalette("events")}
       className={`events-button glass-hover flex shrink-0 items-center justify-center gap-2 rounded-md font-medium ${control} ${horizontal ? "px-2" : "aspect-square"}`}>
       <CalendarIcon />
@@ -226,7 +226,7 @@ export function Agenda({ close, manage }: { close: () => void; manage: () => voi
         <h1 className="text-xl font-semibold">Events</h1>
         <span className="text-sm text-zinc-300">Next 7 days</span>
         <button className="glass-hover ml-auto rounded-md px-3 py-2 text-sm hover:bg-(--glass-fill-hover)" onClick={manage}>Calendar settings</button>
-        <button className="dismiss-button glass-hover" aria-label="Close events" title="Close (Esc)" onClick={close}><CloseIcon /></button>
+        <button className="dismiss-button glass-hover" aria-label="Close events" data-tip="Close (Esc)" onClick={close}><CloseIcon /></button>
       </header>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-7 pb-6" tabIndex={0}>
         {status?.error && <p role="alert" className="mt-4 text-sm text-rose-300">{status.error}</p>}
@@ -269,7 +269,7 @@ export function ReminderWindow() {
     <aside key={events[0].id} role="status" className="glass-window anim-rise flex h-full flex-col gap-2 reminder-surface px-4 py-2 font-sans text-zinc-100">
       <div className="flex items-center gap-2 text-xs font-medium text-(--fluent-highlight)">
         <CalendarIcon /> Calendar {events.length > 1 && <span>· {events.length} reminders</span>}
-        <button aria-label="Dismiss reminders" title="Dismiss" className="dismiss-button glass-hover ml-auto" onClick={() => {
+        <button aria-label="Dismiss reminders" data-tip="Dismiss" className="dismiss-button glass-hover ml-auto" onClick={() => {
           setEvents([]);
           void invoke("dismiss_calendar_alert").catch(console.error);
         }}><CloseIcon /></button>
@@ -277,7 +277,7 @@ export function ReminderWindow() {
       <div className="scroll-thin overflow-y-auto">
         {events.map((e) => (
           <div key={e.id} className="mb-2">
-            <p title={e.title} className="truncate text-sm font-semibold">{e.title}</p>
+            <p data-tip={e.title} className="truncate text-sm font-semibold">{e.title}</p>
             <p className="truncate text-xs text-zinc-300">{eventTime(e)} · {e.calendar}</p>
           </div>
         ))}

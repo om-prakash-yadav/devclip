@@ -10,7 +10,7 @@
 
 **[Try Ask screen in your browser](https://devclip-two.vercel.app/#screen)** · [See quick paste](https://devclip-two.vercel.app/#paste)
 
-*Preview from the interactive tour. Ask screen and the redesigned tooltips are in development and are not included in v0.2.1 or its source tag.*
+*The v0.2.1 installers and source tag omit Ask screen. This project builds v0.2.2 with Ask screen and the redesigned tooltips. Check the installer version before sharing it.*
 
 [Get started](#get-started) · [Features](#features) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build](#build-from-source)
 
@@ -33,7 +33,7 @@ The clipboard, image tools and focus timer work without an account. If another a
 | Reuse an older clip | Search text, code, URLs, colors, images and file lists. Pin frequently used items. Sensitive previews stay hidden. |
 | Edit a message | Select text in a supported editable field. Choose **Rewrite** to fix grammar, shorten a message, adjust its tone or turn it into bullet points. |
 | Work with several clips | Mark clips and press **Tab** to summarize, draft replies, extract tasks, translate, create a table, compare versions or ask a question. Developer actions include error explanations, SQL formatting and JSON to TypeScript or Zod. |
-| Ask about your screen (development build) | Click the sparkle inside the four corners on the bar. Use **Full screen** or drag over part of the frozen display. Choose **Explain**, **Solve code** or **Read text**, review the preview and select **Ask Groq**. |
+| Ask about your screen | Click the sparkle inside the four corners on the bar. Use **Full screen** or drag over part of the frozen display. Choose **Explain**, **Solve code** or **Read text**, review the preview and select **Ask Groq**. |
 | Prepare screenshots | Select files in Explorer and choose **Image tools**. Resize with the slider, export to 14 formats including PNG, WebP and AVIF, or make a PDF. New files are saved alongside the originals. |
 | Protect time for focused work | Open **Focus Grove** from the sprout icon. Start a 5, 15, 25 or 50 minute timer. Pause and resume as needed. Each completed session adds a flowering tree and its minutes to today's totals. |
 | Keep track of meetings | Open **Events** for your agenda and upcoming reminders. Connect [Google Calendar (beta)](docs/google-calendar.md) from Settings. |
@@ -51,7 +51,11 @@ The clipboard, image tools and focus timer work without an account. If another a
 | [![Ask screen tooltip above the sparkle on the DevClip bar](docs/images/hover.png)](docs/images/hover.png) | [![Expanded Python answer with a worked example and Copy code](docs/images/solution.png)](docs/images/solution.png) |
 | Hover over an icon for its name, helpful details and available shortcuts. Move to the next icon for a faster preview. | Expand a response to read the reasoning, check the example and copy a single code block. |
 
-**In the development build**
+**Setting up another Windows account**
+
+Each user needs their own key. Open **Settings → AI**, select **Groq**, save the key and test the connection. Reopen Ask screen from the bar. It takes one still image per launch. It does not watch the desktop continuously.
+
+Rewrite uses the active writing provider. If you switch back to another provider after configuring Groq, save and test that provider's key too. In Windows 10 Notepad, select a few words in an editable document and wait for **Rewrite** on the bar. If the button appears but the request fails, check the provider test and model access. If the button never appears, check that the editor and DevClip run at the same privilege level. Password and read-only fields are excluded.
 
 Use the Groq key saved in **Settings → AI**. Screen questions use a supported [Groq vision model](https://console.groq.com/docs/vision) independently of your normal writing model. The capture covers the monitor with the bar. To inspect something on another display, move the bar there in Settings.
 
@@ -83,7 +87,7 @@ For a programming exercise, select the statement, constraints and examples toget
 
 **Ask screen** holds the capture in memory. Only when you submit does DevClip send the preview image and prompt to Groq. Screenshot text and custom questions do not have automatic secret masking. Enlarge the preview and crop out private details before submitting. Closing the window discards the local capture. Stopping a request cannot recall content already sent. The screenshot is not copied to clipboard history. Answers you explicitly copy can enter history.
 
-**Google Calendar (beta)** is optional. In the official v0.2.1 Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
+**Google Calendar (beta)** is optional. In the official v0.2.2 Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
 
 ## Build from source
 

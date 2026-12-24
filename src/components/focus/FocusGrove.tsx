@@ -82,7 +82,7 @@ export function FocusButton({ horizontal, control, showToast }: {
   const hint = status === "ready" ? "Focus Grove" : status === "done" ? "Focus complete · " + minutes + " min" :
     (status === "paused" ? "Paused · " : "Focus · ") + clock(remaining);
   return <button className={`grove-button glass-hover glass-lift ${control} ${horizontal && active ? "px-2" : "aspect-square"}`}
-    data-status={status} title={hint} aria-label={hint} onClick={() => void api.openPalette("focus")}>
+    data-status={status} data-tip={hint} aria-label={hint} onClick={() => void api.openPalette("focus")}>
     {status === "ready" ? <Sprout /> : <MiniTree progress={progress} />}
     {active && horizontal && <span>{clock(remaining)}</span>}
     {active && <i style={{ width: progress * 100 + "%" }} />}
@@ -117,7 +117,7 @@ export function FocusGrove() {
       <h1><Sprout /> Focus Grove</h1>
     </div>
     <div className="grove-controls">
-      <button className="dismiss-button glass-hover absolute right-4 top-4" aria-label="Close focus" title="Close (Esc)" onClick={close}><CloseIcon /></button>
+      <button className="dismiss-button glass-hover absolute right-4 top-4" aria-label="Close focus" data-tip="Close (Esc)" onClick={close}><CloseIcon /></button>
       <div className="grove-main">
         <h2 aria-live="polite">{done ? "Your tree is in bloom" : paused ? "Session paused" : running ? "Growing your tree" : "Focus timer"}</h2>
         <div className="grove-time" role="timer">{clock(remaining)}</div>

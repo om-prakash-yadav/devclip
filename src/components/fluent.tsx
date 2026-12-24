@@ -90,7 +90,8 @@ export function FluentButton({ children, onClick, disabled, accent, title, class
   return (
     <button
       type="button"
-      title={title}
+      data-tip={title}
+      aria-label={title}
       onClick={onClick}
       disabled={disabled}
       className={`glass-hover glass-lift inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-default ${
@@ -253,7 +254,7 @@ export function ComboBox<T extends string>({
             spellCheck={false}
             disabled={disabled}
             value={value}
-            title={value}
+            data-tip={value}
             placeholder="Choose or type a model"
             onKeyDown={onKeyDown}
             onClick={() => { if (!open) toggle(); }}
@@ -268,7 +269,7 @@ export function ComboBox<T extends string>({
             tabIndex={-1}
             disabled={disabled}
             aria-label="Show available models"
-            title="Show available models"
+            data-tip="Show available models"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { inputRef.current?.focus(); toggle(); }}
             className="absolute inset-y-0 right-0 grid w-8 place-items-center rounded-lg hover:bg-(--glass-fill-hover)"
@@ -331,7 +332,7 @@ export function ComboBox<T extends string>({
                   }`}
                 >
                   <span className="w-4 shrink-0 text-center text-[11px]">{selected ? "✓" : ""}</span>
-                  <span title={option.label} className="truncate">{option.label}</span>
+                  <span data-tip={option.label} className="truncate">{option.label}</span>
                 </div>
               );
             })}

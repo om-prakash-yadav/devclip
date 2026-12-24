@@ -10,6 +10,7 @@ mod db;
 mod error;
 mod palette;
 mod flight;
+mod screen;
 mod settings;
 mod shortcut;
 mod state;
@@ -83,6 +84,10 @@ pub fn run() {
             palette::palette_ready,
             palette::present_palette,
             bar::bar_ready,
+            screen::open_screen,
+            screen::screen_frame,
+            screen::screen_visible,
+            screen::ask_screen,
             commands::search_clips,
             commands::get_clip,
             commands::paste_clip,

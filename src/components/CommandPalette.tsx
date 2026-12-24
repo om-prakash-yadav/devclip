@@ -380,7 +380,7 @@ export function CommandPalette() {
             type="button"
             popoverTarget="clip-actions"
             aria-label="Actions and shortcuts"
-            title="Actions and shortcuts (F1)"
+            data-tip="Actions and shortcuts (F1)"
             onMouseDown={(e) => e.preventDefault()}
             className="glass-hover grid size-8 place-items-center rounded-lg text-zinc-300 hover:bg-(--glass-fill-hover)"
           >

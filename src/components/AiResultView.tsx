@@ -64,7 +64,7 @@ export function AiResultView({ run, onOutput, onBack, onOpenActions, onOpenSetti
         <SparkleIcon className={`h-3.5 w-3.5 text-violet-300 ${busy ? "animate-pulse" : ""}`} />
         <span className="font-medium text-zinc-100">{actionLabel(run.action)}</span>
         {providerLabel && (
-          <span className="ml-auto truncate text-[11px] text-zinc-500" title={run.model}>
+          <span className="ml-auto truncate text-[11px] text-zinc-500" data-tip={run.model}>
             {providerLabel} · {run.model}
           </span>
         )}

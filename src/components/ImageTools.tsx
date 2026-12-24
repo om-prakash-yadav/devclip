@@ -66,7 +66,7 @@ export function ImageTools({ paths }: { paths: string[] }) {
       <header className="glass-divider flex items-center gap-3 border-b px-6 py-4">
         <h1 className="text-xl font-semibold">Image tools</h1>
         <span className="text-zinc-300">{paths.length} selected</span>
-        <button className="dismiss-button glass-hover ml-auto" aria-label="Close image tools" onClick={close}><CloseIcon /></button>
+        <button className="dismiss-button glass-hover ml-auto" aria-label="Close image tools" data-tip="Close (Esc)" onClick={close}><CloseIcon /></button>
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[42%_1fr] gap-7 px-6 py-5">
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
@@ -76,7 +76,7 @@ export function ImageTools({ paths }: { paths: string[] }) {
           </div>
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-medium" title={path}>{name}</p>
+              <p className="truncate font-medium" data-tip={path}>{name}</p>
               <p className="text-xs tabular-nums text-zinc-300">{preview && preview[0] + " × " + preview[1] + " px"}</p>
             </div>
             {batch && <>

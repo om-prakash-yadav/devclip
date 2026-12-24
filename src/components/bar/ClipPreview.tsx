@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import type { BarEdge, ClipSummary } from "../../lib/types";
 import { typeLabel } from "../TypeBadge";
 import { PinIcon } from "../ClipThumb";
+import { BarTooltip, type BarHint } from "../Tooltips";
 
 type Preview = { clip: ClipSummary; edge: BarEdge; anchor: number };
 const publish = (value: Preview | null) =>
@@ -43,14 +44,15 @@ export function useClipPreview(edge: BarEdge, clips: ClipSummary[]) {
 }
 
 export function ClipPreview() {
-  const [item, setItem] = useState<Preview | null>(null);
+  const [item, setItem] = useState<Preview | BarHint | null>(null);
   useEffect(() => {
-    const off = listen<Preview | null>("preview-change", e => setItem(e.payload));
+    const off = listen<Preview | BarHint | null>("preview-change", e => setItem(e.payload));
     return () => { void off.then(unlisten => unlisten()); };
   }, []);
   useLayoutEffect(() => {
     void invoke("position_clip_preview", { anchor: item?.anchor ?? null }).catch(console.error);
   }, [item]);
+  if (item && "text" in item) return <BarTooltip hint={item} />;
   return item && <PreviewCard key={item.clip.id} {...item} />;
 }
 
