@@ -1,0 +1,5 @@
+# Murphy companion
+
+- All 20 PNGs are unmodified [Murphy Desktop Pet sprites](https://github.com/mercydeez/murphy-desktop-pet/tree/bfb6b2a84499eb4009aeb9ac7c5a42a0af7b2917/sprites), grouped by filename instead of subdirectory. Frame timing and direction handling are ported from main.py. Copyright 2026 Murphy Desktop Pet contributors, [MIT](../../../public/licenses/murphy.txt).
+- dog.ts reuses [VS Code Pets](https://github.com/tonybaloney/vscode-pets/tree/c9ed4f736bda011f361e052e252b947928501d68/src/panel) Dog.sequence, BasePetType.chooseNextState, InvalidStateError and state names. The enum is represented as a constant object. Copyright 2022 Anthony Shaw, [MIT](../../../public/licenses/vscode-pets.txt). No VS Code Pets media is bundled.
+- DevClip maps those states to Murphy's walk, play, lick, idle and sleep cycles. Run advances the same walk frames faster. The React component handles the available bar space, clipboard notifications and pointer input. No Python or editor extension is required.

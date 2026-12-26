@@ -646,35 +646,54 @@ body {
 }
 
 /* Let the player and event descriptions contract before the selection tools. */
-.media-panel { gap: 2px; color: var(--color-zinc-100); }
-.media-panel.flex-row { border-inline-start: 1px solid var(--glass-rim); padding-inline-start: 10px; }
-.media-panel.flex-col { border-block-start: 1px solid var(--glass-rim); padding-block-start: 6px; }
+.media-panel {
+  gap: 2px;
+  padding: 2px;
+  color: var(--color-zinc-100);
+  background: var(--glass-fill);
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1px var(--glass-rim);
+}
+.media-panel.flex-row { padding-inline: 4px 2px; }
+.media-panel.flex-col { padding-block: 5px 2px; }
+.media-info { display: flex; align-items: center; min-width: 0; }
+.media-panel.flex-col .media-info { margin-bottom: 4px; }
 .media-art {
+  position: relative;
   display: grid;
   place-items: center;
   overflow: hidden;
   flex: none;
   border-radius: 6px;
-  background: var(--glass-fill);
+  background: linear-gradient(140deg, var(--glass-rim-hi), var(--glass-fill));
+  outline: 1px solid var(--glass-rim);
+  outline-offset: -1px;
   color: var(--fluent-highlight);
 }
 .media-caption {
   min-width: 0;
-  width: clamp(120px, 12vw, 200px);
-  margin-inline: 7px;
+  width: clamp(158px, 13vw, 212px);
+  margin-inline: 9px 6px;
   display: grid;
   align-items: center;
 }
+.media-artist {
+  max-width: 42%;
+  flex: none;
+  font-weight: 400;
+  font-size: .92em;
+  color: var(--color-zinc-400);
+}
 .media-title {
-  display: block;
   font-size: 12px;
   line-height: 16px;
-  font-weight: 550;
+  font-weight: 600;
   min-width: 0;
 }
 [data-size="large"] .media-title { font-size: 13px; line-height: 18px; }
 [data-size="small"] .media-title { font-size: 11px; line-height: 14px; }
 .media-panel .media-play {
+  scale: .9;
   color: var(--color-zinc-900);
   background-color: var(--color-zinc-100);
   border-radius: 50%;
@@ -683,7 +702,7 @@ body {
 .media-panel .media-play:disabled { opacity: .45; }
 .media-timeline { min-width: 0; }
 .media-times { display: flex; justify-content: space-between; color: var(--fluent-highlight); }
-.media-track { position: relative; display: flex; align-items: center; height: 12px; }
+.media-track { position: relative; display: flex; align-items: center; height: 10px; }
 .media-track input {
   position: absolute;
   inset: -3px 0;
@@ -725,7 +744,6 @@ body {
 }
 @media (max-width: 860px) {
   .media-caption { width: 105px; }
-  .media-panel.flex-row .media-art { display: none; }
 }
 @media (max-width: 680px) {
   .media-caption { display: none; }

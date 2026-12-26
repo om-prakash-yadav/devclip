@@ -4,6 +4,7 @@ mod ai;
 mod bar;
 mod calendar;
 mod clipboard;
+mod cleanup;
 mod commands;
 mod context;
 mod db;
@@ -16,6 +17,8 @@ mod shortcut;
 mod state;
 mod theme;
 mod tray;
+mod wallpaper;
+mod live;
 
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::Arc;
@@ -84,6 +87,11 @@ pub fn run() {
             palette::palette_ready,
             palette::present_palette,
             bar::bar_ready,
+            cleanup::scan_temp,
+            cleanup::disk_cleanup,
+            cleanup::clean_temp,
+            wallpaper::set_wallpaper,
+            live::live_wallpaper,
             screen::open_screen,
             screen::screen_frame,
             screen::screen_visible,

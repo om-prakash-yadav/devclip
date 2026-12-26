@@ -1,0 +1,47 @@
+.pup{
+  --dir:1;--dog:30px;--pitch:0deg;--lift:0px;--gaze:0px;--flop:0deg;
+  position:relative;display:block;align-self:stretch;flex:1 1 0;
+  min-height:0;min-width:0;overflow:hidden;pointer-events:none;contain:layout paint;
+}
+.pup svg{position:absolute;top:0;left:0;display:block}
+.pup .p-dog{width:calc(1.36 * var(--dog));height:var(--dog);will-change:transform}
+.pup .p-plane{width:calc(.37 * var(--dog));visibility:hidden}
+.pup.portrait{width:20px;height:20px;overflow:visible;contain:none}
+.portrait .p-dog{top:-5px;left:-10px}
+.p-facing{transform-origin:68px 50px;transform:scaleX(var(--dir))}
+.p-back{transform-origin:45px 58px;transform:translateY(var(--lift)) rotate(var(--pitch))}
+.p-neck{transition:translate .19s ease-out;transform:translateY(var(--nod,0px))}
+.p-walk,.p-sit{transform-origin:35px 93px;transition:opacity .12s,transform .19s ease-out}
+.p-walk{opacity:0;transform:scale(.78,.84)}
+.p-lid,.p-letter,.p-smile{display:none}
+.pup[data-mode=return] .p-letter{display:block}
+.pup[data-moving=true] .p-walk{opacity:1;transform:none}
+.pup[data-moving=true] .p-sit{opacity:0;transform:scale(1.12,1.08)}
+.pup[data-moving=true] .p-neck{translate:-10px 5px}
+.pup[data-moving=true] .p-head{animation:none;transform:rotate(-6deg)}
+.p-head{transform-origin:33px 38px;animation:rover-listen 4s ease-in-out infinite}
+.p-ear{transform-origin:45px 10px;transform:rotate(var(--flop))}
+.p-far-ear{transform-origin:19px 8px;transform:rotate(calc(-.7 * var(--flop)))}
+.p-tag{transform-origin:27px 42px;transform:rotate(var(--flop))}
+.p-tail{transform-origin:60px 84px;animation:rover-wag .55s ease-in-out infinite alternate}
+.p-run-tail{transform-origin:66px 62px;animation:rover-wag .19s ease-in-out infinite alternate}
+.p-eye{animation:rover-blink 4.8s infinite}
+.p-gaze{transform:translateX(var(--gaze));transition:transform .13s}
+.pup:is([data-mode=happy],[data-mode=nap]) .p-lid,.pup[data-mode=happy] .p-smile{display:block}
+.pup:is([data-mode=happy],[data-mode=nap]) .p-eye,.pup[data-mode=happy] .p-mouth{display:none}
+.pup[data-mode=happy] .p-tail{animation-duration:.1s}
+.pup[data-mode=happy] .p-head{animation:rover-shake .33s ease-in-out infinite alternate}
+.pup[data-mode=happy] .p-ear{animation:rover-flop .33s ease-in-out infinite alternate}
+.pup[data-mode=curious] .p-head{animation:rover-tilt 1.5s ease-in-out both}
+.pup[data-mode=sniff] .p-head{animation:rover-sniff 1.2s ease-in-out infinite}
+.pup[data-mode=nap] .p-head{animation:rover-doze 2.7s ease-in-out infinite}
+.pup[data-mode=nap] .p-tail{animation:none;transform:rotate(20deg)}
+@keyframes rover-wag{from{transform:rotate(-33deg)}to{transform:rotate(12deg)}}
+@keyframes rover-listen{0%,100%{transform:none}50%{transform:translateY(1.3px) rotate(3deg)}}
+@keyframes rover-blink{0%,93%,99%,100%{transform:none}96%{transform:scaleY(.06)}}
+@keyframes rover-shake{from{transform:rotate(-7deg)}to{transform:rotate(7deg)}}
+@keyframes rover-flop{from{transform:rotate(-15deg)}to{transform:rotate(6deg)}}
+@keyframes rover-tilt{30%,90%{transform:rotate(14deg)}}
+@keyframes rover-sniff{35%,70%{transform:rotate(-29deg) translateY(6px)}52%{transform:rotate(-22deg) translateY(4px)}}
+@keyframes rover-doze{0%,100%{transform:translate(-5px,10px) rotate(-17deg)}50%{transform:translate(-5px,7px) rotate(-14deg)}}
+@media(prefers-reduced-motion:reduce){.pup *{animation:none!important;transition:none!important}}

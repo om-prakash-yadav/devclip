@@ -1,5 +1,7 @@
 import { ClipThumb } from "../ClipThumb";
 import { useClipPreview } from "./ClipPreview";
+import { Murphy } from "./Murphy";
+import { Rover } from "./Rover";
 import { EventsButton } from "../Calendar";
 import { FocusButton } from "../focus/FocusGrove";
 import { invoke } from "@tauri-apps/api/core";
@@ -71,7 +73,7 @@ export function BarApp() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const [layout, setLayout] = useState<BarLayout>({ edge: "bottom", size: "medium" });
+  const [layout, setLayout] = useState<BarLayout>({ edge: "bottom", size: "medium", pet: false, companion: "murphy" });
   const [selection, setSelection] = useState<SelectedItem[] | null>(null);
   const [media, setMedia] = useState<MediaState | null>(null);
   const [text, setText] = useState<TextSelectionInfo | null>(null);
@@ -84,7 +86,7 @@ export function BarApp() {
   const m = METRICS[layout.size];
 
   useEffect(() => {
-    void api.getGeneralSettings().then((s) => setLayout({ edge: s.barEdge, size: s.barSize })).catch(() => {});
+    void api.getGeneralSettings().then((s) => setLayout({ edge: s.barEdge, size: s.barSize, pet: s.barPet, companion: s.companion })).catch(() => {});
     void api
       .getBarContext()
       .then((ctx) => {
@@ -173,15 +175,16 @@ export function BarApp() {
       data-bar-edge={layout.edge}
       data-size={layout.size}
       data-images={imageOnly || undefined}
-      className={`fluent-bar flex h-full w-full overflow-hidden border-(--glass-rim) bg-(--glass-tint) ${gradient} from-(--glass-sheen) to-transparent font-sans text-zinc-300 ${edgeLine} ${
+      className={`fluent-bar relative flex h-full w-full overflow-hidden border-(--glass-rim) bg-(--glass-tint) ${gradient} from-(--glass-sheen) to-transparent font-sans text-zinc-300 ${edgeLine} ${
         m.text
       } ${horizontal ? "flex-row items-center gap-2 px-3" : "flex-col items-center gap-1.5 py-2"}`}
     >
       <RecentClips edge={layout.edge} control={m.control} showToast={showToast} />
 
-      {/* ── Context: File Explorer selection, or selected text ── */}
+      {/* The pets use absolute artwork. Stretch the lane across the bar even
+          when there are no selection tools or notifications to size it. */}
       <div
-        className={`flex min-h-0 min-w-0 flex-1 gap-1 overflow-hidden ${horizontal ? "flex-row items-center" : "flex-col items-center"}`}
+        className={`flex min-h-0 min-w-0 flex-1 self-stretch gap-1 overflow-hidden ${horizontal ? "flex-row items-center" : "flex-col items-center"}`}
       >
         {toast ? (
           <span
@@ -238,6 +241,7 @@ export function BarApp() {
             onClick={(mode) => void rewrite(mode)}
           />
         ) : null}
+        {layout.pet && (layout.companion === "rover" ? <Rover horizontal={horizontal} /> : <Murphy horizontal={horizontal} />)}
       </div>
 
       <IconButton title="Ask screen · Full screen or select area" className={m.control} disabled={capturing}
@@ -530,23 +534,26 @@ function MediaControls({
   return (
     <div role="group" aria-label={"Now playing · " + label}
       className={`media-panel anim-rise flex shrink-0 items-center ${horizontal ? "flex-row" : "flex-col"}`}>
-      <span className={`media-art ${m.art}`} data-tip={label}>
-        {media.thumb ? (
-          <img key={title} src={media.thumb} alt="" draggable={false} className="anim-fade size-full object-cover" />
-        ) : <NoteIcon className="size-3.5" />}
-      </span>
-      {horizontal && (
-        <div className="media-caption" data-tip={label}>
-          {timeline ? (
-            <Timeline key={JSON.stringify([media.app, title, media.artist, media.durationMs])}
-              media={media} onError={onError} />
-          ) : (
-            <span className="media-title truncate">{title}
-              {media.artist && <span className="font-normal text-zinc-300"> · {media.artist}</span>}
-            </span>
-          )}
-        </div>
-      )}
+      <div className="media-info" data-tip={title} data-tip-detail={media.artist}
+        data-player={media.app} data-playing={media.playing} aria-label={label}>
+        <span className={`media-art ${m.art}`}>
+          <NoteIcon className="size-3.5" />
+          {media.thumb && <img src={media.thumb} alt="" draggable={false}
+            onLoad={e => { e.currentTarget.hidden = false; }}
+            onError={e => { e.currentTarget.hidden = true; }}
+            className="absolute inset-0 size-full object-cover" />}
+        </span>
+        {horizontal && (
+          <div className="media-caption">
+            {timeline ? (
+              <Timeline key={JSON.stringify([media.app, title, media.artist, media.durationMs])}
+                media={media} onError={onError} />
+            ) : (
+              <TrackName media={media} />
+            )}
+          </div>
+        )}
+      </div>
       {media.canPrevious && (
         <IconButton title="Previous track" className={m.control} onClick={() => void send("previous")}>
           <PrevIcon className={m.icon} />
@@ -604,6 +611,13 @@ function formatTime(ms: number): string {
   return h > 0 ? `${h}:${String(min).padStart(2, "0")}:${sec}` : `${min}:${sec}`;
 }
 
+function TrackName({ media }: { media: MediaState }) {
+  return <span className="media-title flex items-baseline gap-1.5">
+    <span className="truncate">{media.title || media.app}</span>
+    {media.artist && <span className="media-artist truncate">{media.artist}</span>}
+  </span>;
+}
+
 function Timeline({ media, onError }: { media: MediaState; onError: (text: string) => void }) {
   const duration = media.durationMs!;
   const [position, setPosition] = usePlaybackPosition(media);
@@ -628,16 +642,11 @@ function Timeline({ media, onError }: { media: MediaState; onError: (text: strin
 
   return (
     <div className="media-timeline" data-dragging={drag !== null}>
-      <div className="media-title truncate">
-        {preview === null ? <>
-          {media.title || media.app}
-          {media.artist && <span className="font-normal text-zinc-300"> · {media.artist}</span>}
-        </> : (
-          <span className="media-times tabular-nums">
-            <span>{formatTime(preview)}</span><span>{formatTime(duration)}</span>
-          </span>
-        )}
-      </div>
+      {preview === null ? <TrackName media={media} /> : (
+        <span className="media-title media-times tabular-nums">
+          <span>{formatTime(preview)}</span><span>{formatTime(duration)}</span>
+        </span>
+      )}
       <div className="media-track" onPointerLeave={() => setHover(null)}
         onPointerMove={e => {
           const box = e.currentTarget.getBoundingClientRect();

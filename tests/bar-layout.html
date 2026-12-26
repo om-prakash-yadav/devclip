@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DevClip bar layout regression</title>
+<style>body{color:white;background:#162034;font:15px system-ui}iframe{border:0;display:block;margin:6px}</style>
+<h1>Companion layout</h1>
+<p id="results">Running…</p>
+<div id="sample"></div>
+<script>
+// Serve this file beside a production build's index.html. Only the Tauri IPC
+// boundary is stubbed. Each frame loads the actual bar CSS and components.
+async function check() {
+  const html=await (await fetch("./index.html")).text();
+  const checks=[];
+  for(const companion of ["rover","murphy"]){
+    for(const barEdge of ["bottom","top","left","right"]){
+      for(const [barSize,height,width] of [["medium",40,60],["small",32,48],["large",48,76]]){
+        const horizontal=["top","bottom"].includes(barEdge);
+        const options={barEdge,barSize,barPet:true,companion};
+        const frame=document.createElement("iframe");
+        frame.width=horizontal?960:width;
+        frame.height=horizontal?height:700;
+        const mock=`<script>
+        window.__TAURI_INTERNALS__={
+          metadata:{currentWindow:{label:"bar"},currentWebview:{label:"bar"}},
+          transformCallback:()=>1,unregisterCallback:()=>{},
+          invoke:async cmd=>({
+            get_general_settings:${JSON.stringify(options)},
+            get_bar_context:{selection:null,text:null,media:null},
+            search_clips:[],calendar_status:{connected:false,events:[]},
+            get_system_theme:"dark"
+          })[cmd]??1
+        };
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
+        <\/script>`;
+        frame.srcdoc=html.replace("<head>","<head>"+mock);
+        const ready=new Promise(resolve=>frame.onload=resolve);
+        document.querySelector("#sample").append(frame);
+        await ready;
+        const doc=frame.contentDocument;
+        const selector=companion==="rover"?".pup .p-dog":"span[aria-hidden] > img";
+        let pet;
+        for(let i=0;i<30;i++){
+          pet=doc.querySelector(selector);
+          if(pet && doc.querySelector(".fluent-bar")?.dataset.barEdge===barEdge)break;
+          await new Promise(resolve=>setTimeout(resolve,30));
+        }
+        await new Promise(resolve=>setTimeout(resolve,85));
+        const rect=pet?.parentElement.getBoundingClientRect();
+        const visible=pet && frame.contentWindow.getComputedStyle(pet).visibility==="visible"
+          && rect.width>0 && rect.height>0 && (companion==="rover" || pet.naturalWidth>0);
+        checks.push({companion,barEdge,barSize,visible,size:rect?rect.width+" × "+rect.height:"missing"});
+        if(barEdge!=="bottom" || barSize!=="medium")frame.remove();
+        const failures=checks.filter(c=>!c.visible);
+        document.querySelector("#results").textContent=(checks.length-failures.length)+"/"+checks.length+" passed. "+
+          (failures.length?"First failure "+JSON.stringify(failures[0]):"");
+      }
+    }
+  }
+}
+check();
+</script>

@@ -1,0 +1,25 @@
+GNOME Backgrounds 3.38.0 — unmodified JPEGs
+https://github.com/GNOME/gnome-backgrounds/tree/3.38.0/backgrounds
+Image-specific notices: https://github.com/GNOME/gnome-backgrounds/blob/3.38.0/AUTHORS
+
+Creative Commons Attribution-ShareAlike 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+
+adwaita-night.jpg, Endless-shapes.jpg, Symbolics-2.jpg
+Copyright © 2011-2020 Jakub Steiner <jimmac@gmail.com>
+Dark_Ivy.jpg
+Copyright © 2012 Garrett LeSage <glesage@gmail.com>
+
+CC0, as listed by GNOME
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Acrylic.jpg — Steve Johnson
+https://www.pexels.com/photo/color-splatter-painting-1698394/
+ColdWarm.jpg — invisiblepower
+https://www.pexels.com/photo/above-aerial-bright-cold-343219/
+LightWaves.jpg — Skitterphoto
+https://www.pexels.com/photo/blue-green-and-white-tilt-shift-lens-illustration-691467/
+Road.jpg — Joshua Welch
+https://www.pexels.com/photo/bird-s-eye-view-of-roadway-surrounded-by-trees-1624600/
+SeaSunset.jpg — Sebastian Voortman
+https://www.pexels.com/photo/beach-dawn-dusk-ocean-189349/

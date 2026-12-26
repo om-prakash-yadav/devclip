@@ -29,6 +29,8 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 pub struct BarLayout {
     pub edge: BarEdge,
     pub size: BarSize,
+    pub pet: bool,
+    pub companion: crate::settings::Companion,
 }
 
 /// Where the bar is docked right now (physical pixels).
@@ -120,7 +122,7 @@ pub fn apply(app: &AppHandle, settings: &GeneralSettings) {
     // Position after showing: showing can move the window, and the shell's
     // work-area change after reserving the slot can nudge it too.
     place(&bar, rect);
-    let layout = BarLayout { edge: settings.bar_edge, size: settings.bar_size };
+    let layout = BarLayout { edge: settings.bar_edge, size: settings.bar_size, pet: settings.bar_pet, companion: settings.companion };
     if let Err(err) = app.emit_to(BAR_LABEL, BAR_LAYOUT_EVENT, layout) {
         log::debug!("could not send bar layout: {err}");
     }

@@ -3,6 +3,10 @@ import { api, errorMessage } from "../lib/api";
 import { PROVIDER_ORDER, PROVIDERS } from "../lib/providers";
 import type { AiSettings, BarEdge, BarSize, GeneralSettings, MonitorInfo, Provider } from "../lib/types";
 import { CalendarIcon, CalendarPage } from "./Calendar";
+import { Cleanup } from "./Cleanup";
+import { WallpaperPage } from "./Wallpaper";
+import murphyPortrait from "../vendor/murphy/idle-1.png";
+import { Rover } from "./bar/Rover";
 import { Logo } from "./bar/BarApp";
 import {
   Badge,
@@ -38,10 +42,11 @@ const KEYCHAIN_NAME = navigator.userAgent.includes("Windows")
     ? "macOS Keychain"
     : "your system keyring";
 
-type Page = "general" | "bar" | "ai" | "calendar";
+type Page = "general" | "bar" | "wallpaper" | "ai" | "calendar";
 const PAGES: { id: Page; label: string; icon: ReactNode }[] = [
   { id: "general", label: "General", icon: <GeneralIcon /> },
   { id: "bar", label: "Bar", icon: <BarIcon /> },
+  { id: "wallpaper", label: "Wallpaper", icon: <MonitorIcon /> },
   { id: "calendar", label: "Calendar", icon: <CalendarIcon /> },
   { id: "ai", label: "AI", icon: <SparkIcon /> },
 ];
@@ -227,7 +232,7 @@ export function SettingsModal({ onClose, onNotify, initialPage = "general" }: Se
                 <InfoBar tone="error">{error}</InfoBar>
               </div>
             )}
-            {page === "calendar" ? <CalendarPage /> : loadError ? (
+            {page === "wallpaper" ? <WallpaperPage /> : page === "calendar" ? <CalendarPage /> : loadError ? (
               <InfoBar tone="error">
                 {loadError}
                 <button className="ml-3 underline" onClick={() => setAttempt((n) => n + 1)}>Retry</button>
@@ -319,6 +324,7 @@ function GeneralPage({
         </SettingCard>
       </SettingGroup>
 
+      <Cleanup />
       <SettingGroup title="Privacy">
         <SettingCard
           icon={<EyeOffIcon />}
@@ -369,6 +375,19 @@ function BarPage({
         >
           <ToggleSwitch label="Show the bar" checked={general.barEnabled} onChange={(barEnabled) => onChange({ barEnabled })} />
         </SettingCard>
+      </SettingGroup>
+
+      <SettingGroup title="Companion">
+        <SettingCard icon={general.companion === "rover" ? <Rover horizontal portrait /> : <img src={murphyPortrait} alt="" className="h-8 max-w-none" />}
+          title="Show a companion" disabled={off}
+          description={general.companion === "rover" ? "Rover fetches paper planes when you copy." : "Murphy gives you a paw when you copy. Tap empty space to call him over."}>
+          <ToggleSwitch label="Show a companion" checked={general.barPet} onChange={(barPet) => onChange({ barPet })} />
+        </SettingCard>
+        {general.barPet && <SettingCard title="Character" disabled={off}>
+          <ComboBox<GeneralSettings["companion"]> label="Character" value={general.companion}
+            options={[{value:"murphy", label:"Murphy · Labrador"}, {value:"rover", label:"Rover · Golden puppy"}]}
+            onChange={companion => onChange({companion})} width={224} disabled={off} />
+        </SettingCard>}
       </SettingGroup>
 
       <SettingGroup title="Layout">

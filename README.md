@@ -10,7 +10,7 @@
 
 **[Try Ask screen in your browser](https://devclip-two.vercel.app/#screen)** · [See quick paste](https://devclip-two.vercel.app/#paste)
 
-*The v0.2.1 installers and source tag omit Ask screen. This project builds v0.2.2 with Ask screen and the redesigned tooltips. Check the installer version before sharing it.*
+**New in v0.3.5** · Hover over a URL on the bar to scan its QR code. Hover over album art or the track title for a larger preview.
 
 [Get started](#get-started) · [Features](#features) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build](#build-from-source)
 
@@ -28,6 +28,17 @@ The clipboard, image tools and focus timer work without an account. If another a
 
 ## Features
 
+**Live Anime** · Under **Settings → Wallpaper**, choose **Live Anime**, preview **Neon Rain** or **Sunfall**, then click **Set live wallpaper**. Original AI-generated illustrations have animated weather, reflections, falling leaves or embers. These silent scenes use local files. Reduced motion disables preview effects. Starting a scene explicitly enables desktop animation and stops photo rotation. Click **Stop live wallpaper** or exit DevClip to reveal your Windows background. A scene spans the desktop and depends on Explorer's wallpaper layer. If unavailable, use a still image.
+
+**Windows wallpaper** · Open **Settings → Wallpaper** and choose Landscapes, Abstract or Dark. Select a thumbnail or shuffle the preview, then choose **Set wallpaper**. To rotate within the category, choose 15 minutes, hourly or daily and click **Set & rotate**. **Stop rotation** or quit DevClip to stop changes. Windows keeps the last image. This replaces the desktop background across displays and may replace an existing slideshow. The nine [GNOME images and credits](public/licenses/gnome-backgrounds.txt) are bundled offline. The preview crops to fit and Windows uses its own desktop fit setting.
+
+**Paste as** · Press **Ctrl + Shift + V**, select a clip, then choose **Paste as…** above the preview. Check the result and click **Copy** or **Paste**. The original history entry stays intact.
+
+- Copy cells from Excel to create CSV, a Markdown table or JSON records. Copy multiline CSV to create tab-separated text for Excel. Markdown and JSON use the first row as headers. JSON preserves strings and requires unique, nonempty headers. Spreadsheet output prefixes potential formulas with an apostrophe.
+- Copy files in Explorer to get their names, full paths, quoted paths or a PowerShell array. No files are opened or moved.
+- Turn text into a single line or change case. For multiline text, trim and remove blank lines while sorting, removing duplicates or adding bullets.
+- Processing runs locally. Tools skip sensitive clips and inputs over 100,000 characters. Table conversions require consistent rows, up to 256 columns and 25,000 cells. Parsing and formatting use adapted [D3 DSV v3.0.1](https://github.com/d3/d3-dsv/blob/v3.0.1/src/dsv.js) code under the [ISC license](public/licenses/d3-dsv.txt).
+
 | When you want to… | Try this |
 | --- | --- |
 | Reuse an older clip | Search text, code, URLs, colors, images and file lists. Pin frequently used items. Sensitive previews stay hidden. |
@@ -41,6 +52,13 @@ The clipboard, image tools and focus timer work without an account. If another a
 | Make the bar fit your desktop | Choose a monitor, edge and size in **Settings → Bar**. The bar follows Windows taskbar colors. The clipboard and other panels follow the app color mode. |
 
 [Try the interactive demos](https://devclip-two.vercel.app/#features) with sample content.
+
+### Local v0.3.0 build
+
+- Select a URL in clipboard history to see its QR code. Encoding happens on this device. Reveal a masked link only if you want its contents visible to nearby cameras. Very long links can exceed QR capacity.
+- Open **Settings → General → Windows storage** to scan the top level of your local Temp folder. Only empty folders and files ending in `.tmp`, `.temp` or `.cache` at least seven days old qualify. Review the counts before confirming permanent deletion. Scans expire after two minutes. For other caches, open the separate Windows Disk Cleanup dialog.
+- Connect Google Calendar under **Settings → Calendar** to show Events on the bar. The button disappears within a few seconds of disconnecting.
+- Enable **Settings → Bar → Companion** and choose Murphy or Rover. Murphy uses the original [Murphy Desktop Pet](https://github.com/mercydeez/murphy-desktop-pet) frames and [VS Code Pets](https://github.com/tonybaloney/vscode-pets) dog behavior. Tap unused space to call him over. Both companions respect reduced motion. [Sources and licenses](src/vendor/murphy/README.md)
 
 ### Ask screen on Windows
 
@@ -87,7 +105,7 @@ For a programming exercise, select the statement, constraints and examples toget
 
 **Ask screen** holds the capture in memory. Only when you submit does DevClip send the preview image and prompt to Groq. Screenshot text and custom questions do not have automatic secret masking. Enlarge the preview and crop out private details before submitting. Closing the window discards the local capture. Stopping a request cannot recall content already sent. The screenshot is not copied to clipboard history. Answers you explicitly copy can enter history.
 
-**Google Calendar (beta)** is optional. In the official v0.2.2 Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
+**Google Calendar (beta)** is optional. In the official Windows installers, go to **Settings → Calendar → Connect Google** and grant both read-only permissions. Google verification is pending, so sign-in may show a warning or be unavailable. Calendar events stay separate from clipboard history and AI actions. [Setup and troubleshooting](docs/google-calendar.md) · [Privacy policy](https://devclip-two.vercel.app/privacy.html)
 
 ## Build from source
 

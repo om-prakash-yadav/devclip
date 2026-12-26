@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Media preview regression</title>
+<style>
+body{background:#20222b;color:white;font:14px system-ui}iframe{display:block;border:0}
+#preview{margin-left:540px}#bar{background:#19191b}
+</style>
+<p id="result">Running…</p>
+<iframe id="preview" width="360" height="276"></iframe>
+<iframe id="bar" width="960" height="40"></iframe>
+<script type="module">
+// Serve beside dist/index.html. Link the real bar and preview through a local event bus.
+const html = await (await fetch("./index.html")).text();
+const media = {title:"Slow Motion",artist:"Sea Glass",app:"Player",playing:true,
+  thumb:"/wallpapers/Acrylic.jpg",canPrevious:true,canNext:true,canPlayPause:true,
+  canSeek:true,positionMs:42000,durationMs:166000,rateMilli:1000};
+const listeners = {};
+window.mock = async (cmd,args,handlers) => {
+  if(cmd==="plugin:event|listen") listeners[args.event]=handlers[args.handler];
+  if(cmd==="plugin:event|emit_to") listeners[args.event]?.({payload:args.payload});
+  return ({get_general_settings:{barEdge:"bottom",barSize:"medium",barPet:false},
+    get_bar_context:{media,selection:null,text:null},search_clips:[],calendar_status:{connected:false,events:[]},
+    get_system_theme:"dark"})[cmd]??1;
+};
+async function load(frame,label) {
+  const script=`<script>
+    const label=${JSON.stringify(label)}, handlers={};
+    let seq=0;
+    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label},currentWebview:{label}},
+      transformCallback:fn=>{handlers[++seq]=fn;return seq},unregisterCallback(){},
+      invoke:(cmd,args)=>parent.mock(cmd,args,handlers)};
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
+  <\/script>`;
+  const ready = new Promise(resolve=>frame.onload=resolve);
+  frame.srcdoc=html.replace("<head>","<head>"+script);
+  await ready;
+  return frame.contentDocument;
+}
+const preview=await load(document.querySelector("#preview"),"clip-preview");
+const bar=await load(document.querySelector("#bar"),"bar");
+const result=document.querySelector("#result");
+async function until(check,label) {
+  for(let n=0;n<80;n++) {
+    if(check()) return;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  throw Error(label);
+}
+function point(selector) {
+  bar.querySelector(selector).dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));
+}
+try {
+  await until(()=>bar.querySelector(".media-art img")?.naturalWidth,"thumbnail");
+  // Simulate keyboard focus to exercise the same delay and event path as hover.
+  const info=bar.querySelector(".media-info");
+  info.tabIndex=0;
+  info.focus({focusVisible:true});
+  point(".media-art");
+  await until(()=>preview.querySelector(".album-original")?.naturalWidth,"expanded artwork");
+  const card=preview.querySelector(".album-preview").getBoundingClientRect();
+  if(card.top<0 || card.bottom>276 || card.left<0 || card.right>360) throw Error("clipped");
+  listeners["media-changed"]({payload:{...media,title:"Another song",thumb:null,playing:false}});
+  await until(()=>preview.body.textContent.includes("Another song") && !preview.querySelector(".album-original"),"fallback");
+  point(".media-track");
+  await until(()=>!preview.querySelector(".album-preview"),"seek dismissal");
+  listeners["media-changed"]({payload:media});
+  info.blur();
+  result.textContent="Passed artwork, bounds, track change, fallback and seek dismissal";
+} catch(error) { result.textContent="Failed "+error; }
+</script>

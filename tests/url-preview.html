@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URL preview regression</title>
+<style>
+body{background:#20222b;color:white;font:14px system-ui}iframe{display:block;border:0}
+#preview{margin-left:0px}#bar{background:#19191b}
+</style>
+<p id="result">Running…</p>
+<iframe id="preview" width="360" height="276"></iframe>
+<iframe id="bar" width="960" height="40"></iframe>
+<script type="module">
+// Serve beside dist/index.html. Link the real bar and preview through a local event bus.
+const html = await (await fetch("./index.html")).text();
+const media = {title:"Slow Motion",artist:"Sea Glass",app:"Player",playing:true,
+  thumb:"/wallpapers/Acrylic.jpg",canPrevious:true,canNext:true,canPlayPause:true,
+  canSeek:true,positionMs:42000,durationMs:166000,rateMilli:1000};
+const links=["https://example.org/a?x=1&y=2","https://example.com/"+"z".repeat(1300),"https://private.example/","https://example.org/"+"x".repeat(3000)];
+const clips=links.map((content,i)=>({id:i+1,preview:content.slice(0,22),contentType:"url",kind:"text",isSensitive:i===2,createdAt:Date.now(),thumb:null}));
+const listeners = {};
+window.mock = async (cmd,args,handlers) => {
+  if(cmd==="get_clip") return {...clips[args.id-1],content:links[args.id-1],redacted:false};
+  if(cmd==="plugin:event|listen") listeners[args.event]=handlers[args.handler];
+  if(cmd==="plugin:event|emit_to") listeners[args.event]?.({payload:args.payload});
+  return ({get_general_settings:{barEdge:"bottom",barSize:"medium",barPet:false},
+    get_bar_context:{media,selection:null,text:null},search_clips:clips.slice(0,3),calendar_status:{connected:false,events:[]},
+    get_system_theme:"dark"})[cmd]??1;
+};
+async function load(frame,label) {
+  const script=`<script>
+    const label=${JSON.stringify(label)}, handlers={};
+    let seq=0;
+    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label},currentWebview:{label}},
+      transformCallback:fn=>{handlers[++seq]=fn;return seq},unregisterCallback(){},
+      invoke:(cmd,args)=>parent.mock(cmd,args,handlers)};
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
+  <\/script>`;
+  const ready = new Promise(resolve=>frame.onload=resolve);
+  frame.srcdoc=html.replace("<head>","<head>"+script);
+  await ready;
+  return frame.contentDocument;
+}
+const preview=await load(document.querySelector("#preview"),"clip-preview");
+const bar=await load(document.querySelector("#bar"),"bar");
+const result=document.querySelector("#result");
+async function until(check,label) {
+  for(let n=0;n<80;n++) {
+    if(check()) return;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  throw Error(label);
+}
+
+const show=i=>listeners['preview-change']({payload:{clip:clips[i],edge:"bottom",anchor:120}});
+const code=()=>preview.querySelector('svg[aria-label="QR code for copied link"]');
+try{
+ await until(()=>bar.querySelector('[data-clip-id]')&&listeners['preview-change'],'ready');
+ for(const i of [0,1]){
+  show(i);
+  await until(()=>code()&&preview.querySelector('p')?.textContent===links[i],'full link');
+  const box=preview.querySelector('article').getBoundingClientRect();
+  if(box.top<0||box.bottom>276||box.right>360||code().getBoundingClientRect().height!==196)throw Error("clipped");
+  if(i===1&&code().viewBox.baseVal.width<100)throw Error('truncated');
+ }
+ show(2);
+ await until(()=>!code()&&preview.body.textContent.includes('hidden for privacy'),'privacy');
+ show(3);
+ await until(()=>!code()&&preview.body.textContent.includes('exceeds'),'capacity');
+ listeners['preview-change']({payload:null});
+ result.textContent='Passed full URLs, bounds, sensitive and oversized links';
+}catch(e){result.textContent='Failed '+e}
+</script>

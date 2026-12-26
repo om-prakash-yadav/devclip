@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import type { BarEdge, ClipSummary } from "../../lib/types";
 import { typeLabel } from "../TypeBadge";
 import { PinIcon } from "../ClipThumb";
+import { UrlCode } from "../UrlCode";
 import { BarTooltip, type BarHint } from "../Tooltips";
 
 type Preview = { clip: ClipSummary; edge: BarEdge; anchor: number };
@@ -59,19 +60,40 @@ export function ClipPreview() {
 export function PreviewCard({ clip, edge }: Preview) {
   const [body, setBody] = useState(clip.preview);
   const [image, setImage] = useState(clip.thumb);
-  const hidden = clip.isSensitive;
+  const [url, setUrl] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const hidden = clip.isSensitive || blocked;
   const code = ["code", "json", "sql", "command", "error_log"].includes(clip.contentType);
   const swatch = clip.contentType === "color" && CSS.supports("color", body.trim());
   useEffect(() => {
     if (clip.isSensitive) return;
     let live = true;
     void api.getClip(clip.id).then(detail => {
-      if (!live || detail.isSensitive) return;
+      if (!live || detail.id !== clip.id) return;
+      if (detail.isSensitive || detail.redacted) {
+        setBlocked(true);
+        return;
+      }
+      // The bar summary and text preview are shortened. Encode only the full link.
+      if (detail.kind === "text" && detail.contentType === "url") {
+        setUrl(detail.content.trim());
+        return;
+      }
       setBody(detail.content.slice(0, 1200));
       if (detail.image) setImage(detail.image);
     }).catch(() => { /* Keep the local summary if the entry expired. */ });
     return () => { live = false; };
   }, [clip]);
+
+  if (url && !hidden) {
+    return (
+      <div className="preview-stage" data-edge={edge}>
+        <article className="preview-card">
+          <UrlCode url={url} compact />
+        </article>
+      </div>
+    );
+  }
 
   return (
     <div className="preview-stage" data-edge={edge}>

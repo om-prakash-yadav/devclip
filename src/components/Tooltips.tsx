@@ -5,6 +5,7 @@ import "./tooltip.css";
 
 type Hint = { text: string; detail?: string };
 export type BarHint = Hint & {
+  player?: { app: string; playing: boolean; cover?: string };
   edge: BarEdge;
   anchor: number;
   length: number;
@@ -58,8 +59,28 @@ export function BarTooltip({ hint }: { hint: BarHint }) {
       data-edge={hint.edge}
       data-light={hint.light}
     >
-      <Label {...hint} />
+      {hint.player ? <AlbumPreview hint={hint} player={hint.player} /> : <Label {...hint} />}
     </div>
+  );
+}
+
+function AlbumPreview({hint, player}: {hint: BarHint; player: NonNullable<BarHint["player"]>}) {
+  return (
+    <article className="album-preview">
+      {player.cover && (
+        <div className="album-cover">
+          <img src={player.cover} alt="" className="album-wash" />
+          <img src={player.cover} alt="Album cover" className="album-original" />
+        </div>
+      )}
+      <div className="album-meta">
+        <div className="truncate font-semibold">{hint.text}</div>
+        <div className="truncate text-xs text-(--hint-muted)">{hint.detail || player.app}</div>
+      </div>
+      <div className="album-status" aria-label={player.playing ? "Playing" : "Paused"}>
+        {player.playing ? <><i /><i /><i /><i /></> : <><i /><i /></>}
+      </div>
+    </article>
   );
 }
 
@@ -107,7 +128,9 @@ export function Tooltips({ bar }: { bar: boolean }) {
     let lastHide = -Infinity;
     const changes = new MutationObserver((records) => {
       if (!active?.isConnected) clear();
-      else if (shown && records.some((r) => r.type === "attributes")) show();
+      else if (shown && records.some(r =>
+        r.type === "attributes" || (r.target instanceof Element && r.target.matches(".media-art"))
+      )) show();
     });
     function clear() {
       if (!active) return;
@@ -135,6 +158,11 @@ export function Tooltips({ bar }: { bar: boolean }) {
         const horizontal = edge === "top" || edge === "bottom";
         publish({
           ...hint,
+          player: target.hasAttribute("data-player") ? {
+            app: target.dataset.player ?? "",
+            playing: target.dataset.playing === "true",
+            cover: target.querySelector<HTMLImageElement>(".media-art img:not([hidden])")?.src,
+          } : undefined,
           edge,
           light: document.documentElement.dataset.theme === "light",
           anchor: horizontal ? r.x + r.width / 2 : r.y + r.height / 2,
@@ -149,6 +177,7 @@ export function Tooltips({ bar }: { bar: boolean }) {
         e.target instanceof Element
           ? e.target.closest<HTMLElement>("[data-tip]")
           : null;
+      if (e.target instanceof Element && e.target.closest(".media-track")) return clear();
       if (!el || active === el || el.closest("[data-clip-id]")) return;
       if (e.type === "focusin" && !el.matches(":focus-visible")) return;
       clear();
@@ -158,8 +187,10 @@ export function Tooltips({ bar }: { bar: boolean }) {
           if (!el.matches(":hover, :focus-visible")) return clear();
           changes.observe(el, {
             attributes: true,
-            attributeFilter: ["data-tip", "data-tip-detail"],
+            attributeFilter: ["data-tip", "data-tip-detail", "data-player", "data-playing"],
           });
+          const art = el.querySelector(".media-art");
+          if (art) changes.observe(art, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "hidden"] });
           for (
             let p: HTMLElement | null = el;
             p?.parentElement;
@@ -168,7 +199,7 @@ export function Tooltips({ bar }: { bar: boolean }) {
             changes.observe(p.parentElement, { childList: true });
           show();
         },
-        performance.now() - lastHide < 350 ? 75 : 320,
+        performance.now() - lastHide < 350 ? 75 : el.hasAttribute("data-player") ? 180 : 320,
       );
     }
     function leave(e: PointerEvent | FocusEvent) {

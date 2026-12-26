@@ -170,7 +170,7 @@ function useAgenda(full: boolean) {
       } catch { /* Retry after native startup. */ }
     };
     void read();
-    const timer = window.setInterval(read, full ? 5000 : 15000);
+    const timer = window.setInterval(read, full ? 5000 : 3000);
     document.addEventListener("visibilitychange", read);
     return () => {
       live = false;
@@ -196,7 +196,8 @@ function dayOf(event: CalendarEvent) {
 
 export function EventsButton({ horizontal, labels, control }: { horizontal: boolean; labels: boolean; control: string }) {
   const status = useAgenda(false);
-  const next = status?.events[0];
+  if (!status?.connected) return null;
+  const next = status.events[0];
   const title = next ? eventTime(next) + " · " + next.title : "Events";
   return (
     <button type="button" data-tip="Events" data-tip-detail={next ? title : undefined} aria-label={next ? "Events · " + title : title}

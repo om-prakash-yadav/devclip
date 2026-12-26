@@ -4,7 +4,10 @@ import { absoluteTime, formatCount } from "../lib/format";
 import { highlight, prettyJson } from "../lib/highlight";
 import type { ClipDetail, ClipSummary } from "../lib/types";
 import { EyeIcon, LockIcon } from "./icons";
+import { UrlCode } from "./UrlCode";
 import { TypeBadge } from "./TypeBadge";
+import { ComboBox } from "./fluent";
+import { pasteTools } from "../lib/pasteAs";
 
 interface PreviewPaneProps {
   clip: ClipSummary | null;
@@ -39,18 +42,55 @@ export function PreviewPane({ clip, revealed, onToggleReveal }: PreviewPaneProps
   if (error) {
     return <div className="flex h-full items-center justify-center px-6 text-xs text-rose-300">{error}</div>;
   }
-  // Keep showing the previous clip until the new one arrives to avoid flicker.
-  if (!detail) {
+  // Never leave a stale QR code or a revealed secret visible during a fetch.
+  if (!detail || detail.id !== clipId || (detail.isSensitive && !revealed && !detail.redacted)) {
     return <div className="h-full" />;
   }
 
   return (
     <div key={detail.id} className="anim-fade flex h-full min-h-0 flex-col">
-      <div className="scroll-thin selectable min-h-0 flex-1 overflow-auto px-5 py-4">
-        <ClipBody detail={detail} />
-      </div>
+      <PastePreview detail={detail} />
       <Metadata detail={detail} revealed={revealed} onToggleReveal={onToggleReveal} />
     </div>
+  );
+}
+
+function PastePreview({ detail }: { detail: ClipDetail }) {
+  const tools = useMemo(() => pasteTools(detail), [detail]);
+  const [choice, setChoice] = useState("");
+  const [error, setError] = useState("");
+  const tool = tools.find(t => t.label === choice);
+  const result = useMemo(() => tool?.run(), [tool]);
+  async function send(paste: boolean) {
+    if (!result) return;
+    try {
+      await api.pasteText(result, paste);
+      setChoice("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+  return (
+    <>
+      {tools.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pt-3 text-xs text-zinc-300">
+          <ComboBox<string> label="Paste as" width={168} value={tool?.label ?? ""}
+            options={[{ value: "", label: choice ? "Show original" : "Paste as…" },
+              ...tools.map(t => ({ value: t.label, label: t.label }))]}
+            onChange={value => { setChoice(value); setError(""); }} />
+          {tool && <>
+            <button className="glass-panel glass-hover rounded-lg px-3 py-2" onClick={() => void send(false)}>Copy</button>
+            <button className="rounded-lg bg-violet-600 px-3 py-2 text-white hover:bg-violet-500" onClick={() => void send(true)}>Paste</button>
+          </>}
+          {error && <span role="alert" className="text-rose-300">{error}</span>}
+        </div>
+      )}
+      <div key={choice} className="scroll-thin selectable min-h-0 flex-1 overflow-auto px-5 py-4">
+        {result !== undefined
+          ? <pre className="whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-zinc-200">{result}</pre>
+          : <ClipBody detail={detail} />}
+      </div>
+    </>
   );
 }
 
@@ -105,7 +145,7 @@ function ClipBody({ detail }: { detail: ClipDetail }) {
     return <pre className={pre}>{renderErrorLog(content)}</pre>;
   }
   if (contentType === "url") {
-    return <p className="break-all font-sans text-[13px] text-blue-300">{content}</p>;
+    return <UrlCode url={content.trim()} />;
   }
   return <pre className={pre}>{content}</pre>;
 }

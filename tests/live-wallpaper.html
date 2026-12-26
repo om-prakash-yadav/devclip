@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Live wallpaper regression</title>
+<style>body{color:white;background:#162034;font:15px system-ui}iframe{border:0;display:block}</style>
+<p id="status">Checking…</p>
+<script>
+// Serve next to the production index.html. No real Windows commands are sent.
+async function run() {
+  const html = await (await fetch("./index.html")).text();
+  const calls = window.calls = [];
+  async function mount(label) {
+    const frame = document.createElement("iframe");
+    frame.width = 880;
+    frame.height = 540;
+    const stub = `<script>
+      const label = ${JSON.stringify(label)}, handlers = {};
+      let id = 0;
+      window.__TAURI_INTERNALS__ = {
+        metadata:{currentWindow:{label},currentWebview:{label}},
+        transformCallback:fn=>{handlers[++id]=fn;return id},unregisterCallback(){},
+        invoke:async(cmd,args)=>{
+          if(cmd==="plugin:event|listen" && args.event==="palette-shown")
+            setTimeout(()=>handlers[args.handler]({payload:"settings"}),100);
+          if(cmd==="live_wallpaper") parent.calls.push(args.id);
+          if(cmd==="set_wallpaper") parent.calls.push("unexpected still");
+          return ({get_general_settings:{historyLimit:5000},list_monitors:[],get_ai_settings:{},search_clips:[],get_system_theme:"dark"})[cmd]??1;
+        }
+      };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
+    <\/script>`;
+    frame.srcdoc = html.replace("<head>", "<head>"+stub);
+    const ready = new Promise(resolve => frame.onload = resolve);
+    document.body.append(frame);
+    await ready;
+    return frame;
+  }
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function until(fn, label) {
+    for(let i=0;i<100;i++) {
+      const result = fn();
+      if(result) return result;
+      await sleep(50);
+    }
+    throw Error(label);
+  }
+  const frame = await mount("main");
+  const doc = frame.contentDocument;
+  async function click(text) {
+    const button = await until(()=>[...doc.querySelectorAll("button")].find(b=>!b.disabled &&
+      (b.textContent.trim()===text || b.querySelector("img")?.alt===text)),text);
+    button.click();
+    await sleep(100);
+  }
+  await click("Wallpaper");
+  await click("Live Anime");
+  await until(()=>doc.querySelector("canvas"),"preview canvas");
+  if(calls.length) throw Error("Preview changed the desktop");
+  await click("Set live wallpaper");
+  await click("Sunfall");
+  await click("Set live wallpaper");
+  await click("Stop live wallpaper");
+  if(JSON.stringify(calls)!=='["neon-rain","sunfall",null]') throw Error(JSON.stringify(calls));
+  frame.remove();
+  for(const name of ["neon-rain","sunfall"]) {
+    const desktop = await mount("live-"+name);
+    const canvas = await until(()=>desktop.contentDocument.querySelector("canvas"), name);
+    await until(()=>desktop.contentDocument.querySelector("img")?.naturalWidth, "artwork");
+    const initial = canvas.toDataURL();
+    await until(()=>canvas.toDataURL()!==initial, "motion "+name);
+    if(name==="neon-rain") desktop.remove();
+  }
+}
+run().then(()=>document.getElementById("status").textContent="Passed both scenes, motion, switching and stop")
+  .catch(e=>document.getElementById("status").textContent="Failed "+e);
+</script>

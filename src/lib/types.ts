@@ -68,6 +68,8 @@ export interface GeneralSettings {
   historyLimit: number;
   captureProtection: boolean;
   barEnabled: boolean;
+  barPet: boolean;
+  companion: "murphy" | "rover";
   barEdge: BarEdge;
   /** Monitor name; null = primary. */
   barMonitor: string | null;
@@ -75,6 +77,8 @@ export interface GeneralSettings {
 }
 
 export interface BarLayout {
+  pet: boolean;
+  companion: GeneralSettings["companion"];
   edge: BarEdge;
   size: BarSize;
 }

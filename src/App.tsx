@@ -1,5 +1,6 @@
 import { CommandPalette } from "./components/CommandPalette";
+import { WallpaperSession } from "./components/Wallpaper";
 
 export default function App() {
-  return <CommandPalette />;
+  return <WallpaperSession><CommandPalette /></WallpaperSession>;
 }

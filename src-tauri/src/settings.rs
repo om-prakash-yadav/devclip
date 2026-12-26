@@ -148,6 +148,13 @@ impl BarSize {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Companion {
+    Murphy,
+    Rover,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GeneralSettings {
@@ -156,6 +163,8 @@ pub struct GeneralSettings {
     /// Hide DevClip windows from screenshots, screen sharing and recordings.
     pub capture_protection: bool,
     pub bar_enabled: bool,
+    pub bar_pet: bool,
+    pub companion: Companion,
     pub bar_edge: BarEdge,
     /// Monitor name to dock on; `None` = primary monitor.
     pub bar_monitor: Option<String>,
@@ -168,6 +177,8 @@ impl Default for GeneralSettings {
             history_limit: DEFAULT_HISTORY_LIMIT,
             capture_protection: true,
             bar_enabled: true,
+            bar_pet: false,
+            companion: Companion::Murphy,
             bar_edge: BarEdge::Bottom,
             bar_monitor: None,
             bar_size: BarSize::Medium,
@@ -266,7 +277,12 @@ mod tests {
         let db = Db::open_in_memory().expect("db");
         let conn = db.conn();
         assert_eq!(load_general(&conn), GeneralSettings::default());
+        let legacy: GeneralSettings = serde_json::from_str(r#"{"barEnabled":false}"#).unwrap();
+        assert!(!legacy.bar_pet && !legacy.bar_enabled);
+        assert_eq!(legacy.companion, Companion::Murphy);
         let custom = GeneralSettings {
+            bar_pet: true,
+            companion: Companion::Rover,
             history_limit: 5,
             bar_edge: BarEdge::Left,
             bar_monitor: Some("  ".into()),
